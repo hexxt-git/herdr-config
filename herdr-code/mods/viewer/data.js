@@ -1,9 +1,14 @@
 // JSON, YAML and plists as a collapsible tree. JSON is parsed here (comments and trailing commas
-// allowed); YAML goes through Ruby's standard YAML, plists through plutil, both to JSON.
+// allowed); YAML goes through Ruby's standard YAML, plists through plutil or Python, both to JSON.
 import { div, svg, uniform_list } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
 import { exec, readTextFile, settings, notify } from "herdr";
 import { extOf, fmtBytes, chip, message, sep, searchBox } from "./util.js";
+import { stat, copyText } from "./sys.js";
+
+// A plist as JSON: plutil on macOS, else Python's plistlib (which refuses dates and data the same way).
+const PLIST = `if command -v plutil >/dev/null; then plutil -convert json -r -o - "$1"
+else python3 -c 'import json, plistlib, sys; print(json.dumps(plistlib.load(open(sys.argv[1], "rb")), indent=2))' "$1"; fi`;
 
 const ROW = 24, MAX_NODES = 300000;
 
@@ -46,7 +51,7 @@ export class TreeKind {
   async load(cx) {
     const { path, on } = this.v;
     try {
-      const st = await exec("stat", ["-f", "%z", path], { on }).catch(() => null);
+      const st = await stat("%z", [path], { on }).catch(() => null);
       this.bytes = st?.code === 0 ? Number(st.stdout.trim()) : null;
       if (this.bytes > 64 * 1024 * 1024) throw new Error(`Too large for the tree (${fmtBytes(this.bytes)}); use the text view`);
       let json;
@@ -59,7 +64,7 @@ export class TreeKind {
         json = r.stdout;
         this.format = "YAML";
       } else if (this.ext === "plist") {
-        const r = await exec("plutil", ["-convert", "json", "-r", "-o", "-", path], { on });
+        const r = await exec("sh", ["-c", PLIST, "plist", path], { on });
         if (r.code !== 0) throw new Error("This property list has dates or data that JSON can't hold; use the text view");
         json = r.stdout;
         this.format = "Property list";
@@ -147,7 +152,7 @@ export class TreeKind {
   copy(path) {
     const v = this.find(path);
     const text = typeof v === "string" ? v : JSON.stringify(v, null, 2);
-    exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", text ?? ""]).then(() => notify({ title: "Value copied", timeout: 1200 })).catch(() => {});
+    copyText(text ?? "").then(() => notify({ title: "Value copied", timeout: 1200 })).catch(() => {});
   }
 
   command(c, cx) {
@@ -163,7 +168,7 @@ export class TreeKind {
     const row = rows[i];
     if (k === "cmd-c" && row) return this.copy(row.path);
     if (k === "cmd-shift-c" && row) {
-      exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", `$${row.path}`]).then(() => notify({ title: "Path copied", timeout: 1200 })).catch(() => {});
+      copyText(`$${row.path}`).then(() => notify({ title: "Path copied", timeout: 1200 })).catch(() => {});
       return;
     }
     if (k === "down" || k === "up") { const n = rows[Math.max(0, Math.min(rows.length - 1, i + (k === "down" ? 1 : -1)))]; if (n) this.sel = n.path; cx.notify(); return; }

@@ -6,6 +6,7 @@ import { languageFor } from "./lang.js";
 import { viewSwitch } from "./data.js";
 import { FileGit, GotoLine } from "./textgit.js";
 import { offsetOf } from "./gitparse.js";
+import { stat } from "./sys.js";
 
 const LIMIT = 1024 * 1024;
 
@@ -39,7 +40,7 @@ export class TextKind {
   }
 
   async stamp() {
-    const r = await exec("stat", ["-f", "%m %z", this.v.path], { on: this.v.on }).catch(() => null);
+    const r = await stat("%m %z", [this.v.path], { on: this.v.on }).catch(() => null);
     return r?.code === 0 ? r.stdout.trim() : null;
   }
 

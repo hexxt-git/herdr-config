@@ -3,15 +3,16 @@ import { h_flex } from "gpui-base";
 import { exec, readTextFile, settings, appHome, notify } from "herdr";
 import { exists } from "fs/promises";
 import { extOf, kindOf, cacheFor, fmtBytes, chip, iconButton, message, sep } from "./util.js";
+import { copyText, copyPng, imageSize, toPng } from "./sys.js";
 
-// GPUI decodes these itself; the rest become PNG through sips (HEIC, TIFF, camera RAW, PSD, ...)
-// or, when sips can't, ffmpeg (JPEG XL, QOI, EXR, DDS, ...).
+// GPUI decodes these itself; the rest become PNG through sips on macOS (HEIC, TIFF, camera RAW, PSD, ...)
+// or ffmpeg (JPEG XL, QOI, EXR, DDS, ...; everything elsewhere).
 const NATIVE = ["png", "apng", "jpg", "jpeg", "jfif", "pjpeg", "gif", "webp", "bmp", "svg", "ico"];
 const OPAQUE = ["jpg", "jpeg", "jfif", "pjpeg", "bmp", "raw", "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "orf", "rw2", "raf", "pef", "srw", "x3f"];
 
 async function convert(path, dest) {
-  const sips = await exec("sips", ["-s", "format", "png", path, "--out", dest], { timeout: 60000 }).catch(() => null);
-  if (sips?.code === 0 && await exists(dest)) return;
+  const first = await toPng(path, dest).catch(() => null);
+  if (first?.code === 0 && await exists(dest)) return;
   const ff = await exec("ffmpeg", ["-v", "error", "-y", "-i", path, "-frames:v", "1", dest], { timeout: 60000 }).catch(e => ({ code: 1, stderr: String(e) }));
   if (ff.code !== 0 || !(await exists(dest))) throw new Error(ff.stderr.trim().split("\n").pop() || "Can't decode this image");
 }
@@ -44,10 +45,9 @@ export class ImageKind {
         const w = /\bwidth\s*=\s*["']([\d.]+)(px)?["']/i.exec(text), h = /\bheight\s*=\s*["']([\d.]+)(px)?["']/i.exec(text);
         this.w = Number(w?.[1] ?? vb?.[1] ?? 512); this.h = Number(h?.[1] ?? vb?.[2] ?? 512);
       } else {
-        const r = await exec("sips", ["-g", "pixelWidth", "-g", "pixelHeight", dest]);
-        this.w = Number(/pixelWidth: (\d+)/.exec(r.stdout)?.[1]);
-        this.h = Number(/pixelHeight: (\d+)/.exec(r.stdout)?.[1]);
-        if (!this.w || !this.h) throw new Error("Can't read this image's size");
+        const size = await imageSize(dest);
+        if (!size) throw new Error("Can't read this image's size");
+        [this.w, this.h] = size;
       }
       this.src = this.base = `${cache.rel}/${name}`;
       this.v.pictureAdded();
@@ -92,7 +92,7 @@ export class ImageKind {
         if (rot) {
           const dest = `${this.cache.abs}/rot${rot}.png`;
           if (!(await exists(dest))) {
-            const r = await exec("sips", ["-s", "format", "png", "-r", String(rot), `${appHome()}/${this.base}`, "--out", dest]);
+            const r = await toPng(`${appHome()}/${this.base}`, dest, rot);
             if (r.code !== 0) throw new Error(r.stderr.trim());
           }
           src = `${this.cache.rel}/rot${rot}.png`;
@@ -118,10 +118,10 @@ export class ImageKind {
       let png = `${appHome()}/${this.src}`;
       if (!png.endsWith(".png")) {
         png = `${this.cache.abs}/copy.png`;
-        if (!(await exists(png))) await exec("sips", ["-s", "format", "png", `${appHome()}/${this.src}`, "--out", png]).catch(() => {});
+        if (!(await exists(png))) await toPng(`${appHome()}/${this.src}`, png).catch(() => {});
       }
-      const r = await exec("osascript", ["-e", `set the clipboard to (read (POSIX file ${JSON.stringify(png)}) as «class PNGf»)`]).catch(() => null);
-      notify(r?.code === 0 ? { title: "Image copied", timeout: 1500 } : { title: "Couldn't copy this image", level: "error" });
+      const r = await copyPng(png).catch(() => null);
+      notify(r?.code === 0 ? { title: "Image copied", timeout: 1500 } : { title: "Couldn't copy this image", body: r?.stderr.trim() || undefined, level: "error" });
     });
   }
 
@@ -136,7 +136,7 @@ export class ImageKind {
       const hex = r?.stdout.trim().slice(0, 6);
       if (!hex || hex.length < 6) return notify({ title: "Couldn't read that pixel", level: "error" });
       this.picked = `#${hex}`;
-      exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", this.picked]).catch(() => {});
+      copyText(this.picked).catch(() => {});
       notify({ title: `Copied ${this.picked}`, timeout: 1500 });
       cx.notify();
     });
@@ -284,7 +284,7 @@ export class ImageKind {
         iconButton(t, "image-next", "mods/viewer/icons/chevron-right.svg", "Next image (→)", cx => this.step(1, cx), 20), sep(t));
       if (this.picked) right.push(h_flex().id("image-picked").gap(6).items_center().cursor_pointer().hover(s => s.text_color(t.foreground))
         .tooltip("Copy colour").accessibility_label(`Picked colour ${this.picked}, click to copy`)
-        .on_click(() => exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", this.picked]).then(() => notify({ title: `Copied ${this.picked}`, timeout: 1200 })).catch(() => {}))
+        .on_click(() => copyText(this.picked).then(() => notify({ title: `Copied ${this.picked}`, timeout: 1200 })).catch(() => {}))
         .child(div().size(10).rounded(3).bg(this.picked).border_1().border_color(t.border))
         .child(this.picked));
       if (this.ext !== "svg") right.push(div().id("image-pick").size(20).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()

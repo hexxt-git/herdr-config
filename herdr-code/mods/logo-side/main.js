@@ -6,7 +6,7 @@ import { SkyPainter } from "./skyview.js";
 import { SkyLayer } from "./sky-layer.js";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
-import { SpaceList, repaintNewMarks } from "./spaces.js";
+import { SpaceList, repaintNewMarks, sharedMark } from "./spaces.js";
 import { ServerList } from "./servers.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
@@ -165,8 +165,8 @@ export default class SheetSide extends View {
       .when(!narrow && agents().length === 0, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
         .tooltip("Older versions and agents inside tmux may not report it.")
         .child("Agents show up here once they report their status.")))
-      .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(narrow ? 0 : 8)
-        .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow)))
+      .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(narrow ? 0 : 8).when(narrow, el => el.pt(8).gap(2))
+        .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow, sharedMark)))
       .when(Boolean(this.servers?.list.length), el => el.child(this.servers.rows(t, narrow)))
       .when(narrow, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
         .child(div().id("sheet-agents-expand").text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Expand sidebar")

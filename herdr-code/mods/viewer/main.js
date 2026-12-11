@@ -4,6 +4,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, props, theme, settings, nextCommand, panes, spaces, run, checking, shared, setShared, window, openOverlay } from "herdr";
 import { kindOf, baseName, pruneCache, iconButton, message } from "./util.js";
+import { openPath, revealPath } from "./sys.js";
 import { TextKind } from "./text.js";
 import { ImageKind } from "./image.js";
 import { PdfKind } from "./pdf.js";
@@ -235,7 +236,7 @@ export default class Viewer extends View {
         .child(div().flex_1())
         .child(h_flex().flex_none().gap(12).items_center().children(right))
         .when(local, el => el
-          .child(iconButton(t, "reveal", "mods/viewer/reveal.svg", "Reveal in Finder", () => exec("open", ["-R", this.path]).catch(() => {}), 20))
-          .child(iconButton(t, "external", "mods/viewer/external.svg", "Open in default app", () => exec("open", [this.path]).catch(() => {}), 20))));
+          .child(iconButton(t, "reveal", "mods/viewer/reveal.svg", window()?.platform === "macos" ? "Reveal in Finder" : "Show in folder", () => revealPath(this.path).catch(() => {}), 20))
+          .child(iconButton(t, "external", "mods/viewer/external.svg", "Open in default app", () => openPath(this.path).catch(() => {}), 20))));
   }
 }

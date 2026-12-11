@@ -3,7 +3,7 @@
   "version": "2.1.0",
   "private": true,
   "scripts": {
-    "dev": "python3 -m http.server 5173 --directory public",
+    "dev": "python3 -m http.server 4174 --directory public",
     "test": "playwright test"
   }
 }

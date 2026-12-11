@@ -128,10 +128,17 @@ const colorFill = (t, color) => typeof color === "string" && /^#[0-9a-f]{6}$/i.t
 // selector, modifier or joiner can signal that we matched only part of a glyph.
 const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
 
-// A space speaks up only when something in it needs you.
-function statusDot(t, status) {
-  const loud = status === "blocked" || status === "done", size = loud ? 6 : 3;
-  return div().absolute().right(loud ? 3 : 4).top(loud ? 5 : 7).size(size).rounded(size / 2).bg(tone(t, status));
+// A space's mark drawn from what the spaces list publishes (its logo and color), for other parts of the sidebar.
+export const sharedMark = (id, name, t, size) => {
+  const logo = shared("space.logos")?.[id];
+  return spaceMark(logo ? { image: logo } : null, name, t, markFill(t, shared("space.colors")?.[id]), size);
+};
+
+// On the rail, a status sits on the mark's top-right corner, ringed in the sidebar's color so it reads
+// against any logo. Idle shows nothing.
+export function railBadge(t, status) {
+  if (!status || status === "idle") return null;
+  return div().absolute().right(4).top(1).size(9).rounded(5).border_2().border_color(t.chrome).bg(tone(t, status));
 }
 
 function tone(t, status) {
@@ -697,8 +704,8 @@ export class SpaceList {
       .id(`space-${w.id}`)
       .relative()
       .w(RAIL_CELL)
-      .h(26)
-      .rounded(6)
+      .h(30)
+      .rounded(7)
       .justify_center()
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
@@ -706,9 +713,8 @@ export class SpaceList {
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
       .tooltip(displayName(w))
-      // The same mark as the open list (the color dot a size up), so a folded space is still recognised.
-      .child(spaceMark(this.logoOf[w.id], w.name, t, fill, 18))
-      .child(statusDot(t, w.status)));
+      .child(spaceMark(this.logoOf[w.id], w.name, t, fill, 20))
+      .children([railBadge(t, w.status)].filter(Boolean)));
   }
 
   rows(t, collapsed, sp) {
@@ -754,7 +760,7 @@ export class SpaceList {
       try {
         if (action === "edit") {
           const file = await this.logos.ensure();
-          await exec("open", ["-t", file]);
+          run(`files-grip.open:${JSON.stringify({ path: file })}`);
           return;
         }
         const cwd = space && place(space, panes());

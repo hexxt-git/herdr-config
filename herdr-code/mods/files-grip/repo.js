@@ -3,6 +3,7 @@
 import { spaces, panes, focused, exec, shared, setShared, run, notify, window, appHome, theme } from "herdr";
 import { parseStatus } from "./git.js";
 import ICONS from "./icons.js";
+export { copyText } from "./sys.js";
 
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
@@ -109,10 +110,6 @@ export async function repoStatus(root, on, { after, visiting, urgent, allowInact
     return scan;
   }
   return null;
-}
-
-export async function copyText(text) {
-  await exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", text]);
 }
 
 // Material Icon Theme's rules (icons.js and icons/ come from cybertron288/herdr-mods' file-icons, MIT):

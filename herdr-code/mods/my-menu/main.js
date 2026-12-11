@@ -7,6 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec, checking, settings, shared, setShared } from "herdr";
 import { Entrance, popIn } from "./motion.js";
+import { copyText } from "./sys.js";
 
 // Near-black panel with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
@@ -183,7 +184,7 @@ export default class Menu extends View {
     // The tab bar's close asks before dropping unsaved file edits or running programs.
     if (it[2]?.viaTabs) { setShared("tab.close-request", it[2].id); run("logo-tabs.close"); }
     // Renames ask in my-prompt, not Herdr's own prompt.
-    else if (it[1] === "copy-path") exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", it[2].path]).catch(() => {});
+    else if (it[1] === "copy-path") copyText(it[2].path).catch(() => {});
     else if (it[1] === "tab.rename") { setShared("tab.rename-request", it[2].id); run("logo-tabs.rename"); }
     else if (it[1] === "space.rename") rename("Rename space", spaces().find(s => s.id === it[2].id)?.name, "space.rename", it[2]);
     else if (it[1] === "pane.rename") rename("Rename pane", panes().find(p => p.id === it[2].pane)?.name, "pane.rename", it[2]);

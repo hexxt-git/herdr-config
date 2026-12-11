@@ -17,6 +17,7 @@ import { sep, message, look, menuPanel, menuRow, cacheFor, extOf, pref, setPref 
 import { languageFor } from "./lang.js";
 import { Entrance, popIn } from "./motion.js";
 import { parse, serialize, block, LIST, TEXTUAL, numberOf } from "./mdblocks.js";
+import { copyText, imageSize, openPath } from "./sys.js";
 
 const I = name => `mods/viewer/icons/${name}.svg`;
 // hint: the Markdown that makes the same block as you type.
@@ -818,9 +819,7 @@ export class MarkdownKind extends TextKind {
           const cache = await cacheFor(p.path);
           const ext = extOf(p.path) || "png", dest = `${cache.abs}/inline.${ext}`;
           if (!(await exists(dest))) await exec("cp", [p.path, dest]);
-          const r = await exec("sips", ["-g", "pixelWidth", "-g", "pixelHeight", dest]);
-          p.w = Number(/pixelWidth: (\d+)/.exec(r.stdout)?.[1]) || 640;
-          p.h = Number(/pixelHeight: (\d+)/.exec(r.stdout)?.[1]) || 360;
+          [p.w, p.h] = await imageSize(dest) ?? [640, 360];
           p.src = `${cache.rel}/inline.${ext}`;
         } catch {
           p.error = true;
@@ -938,7 +937,7 @@ export class MarkdownKind extends TextKind {
           .child(div().id(`copy-${b.id}`).px(6).rounded(4).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .accessibility_label("Copy code")
-            .on_click(() => exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", b.text]).then(() => notify({ title: "Code copied", timeout: 1200 })).catch(() => {})).child("Copy")))
+            .on_click(() => copyText(b.text).then(() => notify({ title: "Code copied", timeout: 1200 })).catch(() => {})).child("Copy")))
         // The editor keeps a few lines of margin below the cursor and scrolls to make room when the box is
         // exactly as tall as the text: it is drawn that much taller and clipped, so it never scrolls.
         .child(div().h(count * lh + 18).px(4).pb(10).overflow_hidden().child(this.codes.has(b.id)
@@ -968,7 +967,7 @@ export class MarkdownKind extends TextKind {
       return weigh(div().w_full().min_h(st.line).text_size(st.size).text_color(ink)
         .when(b.type === "todo" && b.checked, el => el.line_through())
         .child(TextView.markdown(`md-${b.id}`, b.text.replace(/\n/g, "  \n")).selectable(false)
-          .on_link_click(url => exec("open", [/^[a-z][\w+.-]*:/i.test(url) ? url : `${this.v.path.slice(0, this.v.path.lastIndexOf("/"))}/${url}`]).catch(() => {}))), st.weight);
+          .on_link_click(url => openPath(/^[a-z][\w+.-]*:/i.test(url) ? url : `${this.v.path.slice(0, this.v.path.lastIndexOf("/"))}/${url}`).catch(() => {}))), st.weight);
     }
     if (this.query && this.menu?.kind === "slash" && this.menu.id === b.id) {
       return weigh(Input.new(this.query).w_full().h(st.line).text_size(st.size).text_color(ink), st.weight);

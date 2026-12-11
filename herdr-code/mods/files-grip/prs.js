@@ -5,6 +5,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { exec } from "herdr";
 import { fail, copyText } from "./repo.js";
+import { openPath } from "./sys.js";
 import { shortTime } from "./git.js";
 import { I, iconButton, emptyNote, spinner } from "./ui.js";
 
@@ -109,7 +110,7 @@ export class Prs {
       .when(current, el => el.bg(t.selected))
       .hover(s => s.bg(current ? t.selected : t.hover))
       .on_hover((h, cx) => { if (h) this.hover = id; else if (this.hover === id) this.hover = null; cx.notify(); })
-      .on_click(() => { exec("open", [pr.url]).catch(() => {}); })
+      .on_click(() => { openPath(pr.url).catch(() => {}); })
       .tooltip(`${REVIEW[st]}${ck ? ` · ${CHECKS[ck]}` : ""}`)
       .child(svg(I(pr.isDraft ? "git-pull-request-draft" : "git-pull-request")).size(14).flex_none().mt(2)
         .text_color(pr.isDraft ? t.dim : t.muted))

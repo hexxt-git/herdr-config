@@ -64,19 +64,31 @@ and weather where you are.
 
 ## Install
 
-Point a coding agent at this repo and ask it to install `herdr-code` into Herdr. The layout, its mods and
-themes are in [`herdr-code/`](herdr-code), and [`RECIPE.md`](herdr-code/RECIPE.md) describes every part
-for an agent to build or adapt. Built for macOS; `brew install ffmpeg poppler gh` adds video, PDFs and pull
-requests.
+```sh
+git clone https://github.com/hexxt-git/herdr-config && cd herdr-config
+node tools/install.mjs --switch
+```
+
+That copies the layout, its mods and themes into `~/.config/herdr-app`, adds the shortcuts and programs
+without replacing any of yours, checks every mod, and lists the programs the viewers use with the one
+command that installs what's missing. Run it again after a `git pull` to update.
+Or point a coding agent at this repo: [`RECIPE.md`](herdr-code/RECIPE.md) describes every part for an
+agent to build or adapt.
+
+**macOS, Linux and Windows (WSL).** Everything works on macOS. On Linux and Windows the shortcuts become
+ctrl-shift ones (⌘T is ctrl-shift-T), the clipboard, trash and "open" use what the system has (wl-copy or
+xclip, gio or trash-cli, xdg-open or Explorer), and two viewers stay Mac-only: image diffs and font sheets,
+which macOS draws. `sh tools/doctor.sh` checks a machine any time.
 
 <details>
 <summary>By hand</summary>
 
 1. Copy `herdr-code/layouts`, `herdr-code/mods` and `herdr-code/themes` into `~/.config/herdr-app/`.
-2. Merge `herdr-code/keys.json` and `herdr-code/programs.json` into the files of the same name there.
+2. Merge `herdr-code/keys.json` and `herdr-code/programs.json` into the files of the same name there
+   (off macOS, turn `cmd-` into `ctrl-shift-`).
 3. Run `herdr-app check ~/.config/herdr-app/mods/<name>` for each mod, then
    `herdr-app do layout.switch '{"name":"herdr-code"}'`. `ctrl-shift-l` switches back.
-4. For `open` in Herdr terminals, add to `~/.zshrc` (Node 22+):
+4. For `open` in Herdr terminals, add to `~/.zshrc` or `~/.bashrc` (Node 22+):
    `[ -n "$HC_TERMINAL_SOCKET" ] && export PATH="$HOME/.config/herdr-app/mods/files-grip/bin:$PATH"`
 5. Accounts reads `~/.local/bin/ccswap list --json`; Nutrition reads `~/.config/meal-tracker/api.json`
    (`{ "url": "…/telegram-webhook/api", "key": "mt_…" }`). Until then they say how to set them up, or you

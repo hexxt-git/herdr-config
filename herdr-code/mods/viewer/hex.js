@@ -3,6 +3,7 @@ import { div, uniform_list } from "gpui-kit";
 import { h_flex, Scrollbar } from "gpui-base";
 import { exec, settings, notify } from "herdr";
 import { fmtBytes, message } from "./util.js";
+import { stat, copyText } from "./sys.js";
 
 const WIDTH = 16, CHUNK = 65536, ROWS_PER_CHUNK = CHUNK / WIDTH;
 
@@ -16,7 +17,7 @@ export class HexKind {
   async load(cx) {
     const { path, on } = this.v;
     try {
-      const st = await exec("stat", ["-f", "%z", path], { on });
+      const st = await stat("%z", [path], { on });
       if (st.code !== 0) throw new Error("This file is no longer available");
       this.bytes = Number(st.stdout.trim());
       const f = await exec("file", ["-b", path], { on }).catch(() => null);
@@ -58,7 +59,7 @@ export class HexKind {
       const b = this.row(this.sel);
       if (!b) return;
       const text = [...b].map(x => x.toString(16).padStart(2, "0")).join(" ");
-      exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", text]).then(() => notify({ title: "Row copied as hex", timeout: 1200 })).catch(() => {});
+      copyText(text).then(() => notify({ title: "Row copied as hex", timeout: 1200 })).catch(() => {});
     }
   }
 

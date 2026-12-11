@@ -36,10 +36,15 @@ const CACHE_SCRIPT = `
 src=$1; dir=$2
 mkdir -p "$dir" || exit 1
 m=$(stat -f %m "$src" 2>/dev/null || stat -c %Y "$src") || exit 1
-h=$(printf '%s:%s' "$src" "$m" | shasum | cut -c1-16)
+if command -v sha1sum >/dev/null; then sum=sha1sum; else sum=shasum; fi
+h=$(printf '%s:%s' "$src" "$m" | $sum | cut -c1-16)
+small() {
+  if command -v sips >/dev/null; then sips -s format png -Z 64 "$src" --out "$1" >/dev/null 2>&1
+  else ffmpeg -v error -y -i "$src" -vf "scale=64:64:force_original_aspect_ratio=decrease" -frames:v 1 "$1"; fi
+}
 case "$src" in
   *.svg|*.SVG) out="$h.svg"; [ -f "$dir/$out" ] || cp "$src" "$dir/$out" || exit 1 ;;
-  *) out="$h.png"; [ -f "$dir/$out" ] || sips -s format png -Z 64 "$src" --out "$dir/$out" >/dev/null 2>&1 || exit 1 ;;
+  *) out="$h.png"; [ -f "$dir/$out" ] || small "$dir/$out" || exit 1 ;;
 esac
 printf '%s' "$out"
 `;

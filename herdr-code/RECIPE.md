@@ -114,10 +114,15 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
 - Shipped mods it reuses: `sheet-pane`, icons from `workspace-chrome`, `pane`, `tabs`, `files`.
 - `keys.json`: for this layout ⌘W, ⌘B, ⌘P, ⌘O, ⌘⇧E/F, ⌃⇧G, F2, ⇧F2; ⌘S/⌘B/⌃G in the viewer; ⌘⇧P
   the palette; ⌘, Settings. `programs.json`: names the video player "Video".
-- Programs it runs: `git`, `rg`, `lsof`, `ps`, `find`, `sips`, `open`; optionally `gh` (PRs), `docker`
-  (Servers), `~/.local/bin/ccswap` (Accounts), `ffmpeg`/`ffprobe`/`ffplay` (audio, video), `pdftoppm`/
-  `pdfinfo`/`pdftotext` (PDF), `bsdtar` (archives), `sqlite3`, `textutil`, `swiftc` (font previews,
-  image diffs).
+- Programs it runs: `git`, `rg`, `lsof`, `ps`, `find`; optionally `gh` (PRs), `docker` (Servers),
+  `~/.local/bin/ccswap` (Accounts), `ffmpeg`/`ffprobe`/`ffplay` (audio, video, images), `pdftoppm`/
+  `pdfinfo`/`pdftotext` (PDF), `bsdtar` (archives), `sqlite3`, `xxd`, `ruby` (YAML), `swiftc` (font
+  previews, image diffs; macOS only). `tools/doctor.sh` lists them with install commands per system.
+- `sys.js` (the same file in viewer, files-grip, logo-side and my-menu) holds everything that differs by
+  system: clipboard (pbcopy, wl-copy, xclip, xsel, clip.exe), opening and revealing (open, xdg-open or the
+  FileManager1 D-Bus call, explorer.exe under WSL), `stat` (BSD or GNU), image size and PNG conversion
+  (sips, else ffmpeg/ffprobe), copying a picture, and the trash (trash, gio, trash-put). Office documents
+  use textutil or pandoc, plists plutil or Python.
 
 ## Watch out
 
@@ -125,8 +130,11 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   [meal tracker bot](https://github.com/hexxt-git/meal-tracking-bot)'s read-only API). Accounts runs
   `~/.local/bin/ccswap`. Servers reads every listening socket and the process table. Files and the viewer
   read anywhere you browse; the viewer writes only files you save, plus its cache in `mods/viewer/.cache/`.
-- macOS first: `sips`, `textutil`, `open` and BSD `stat` are assumed. Remote spaces work for the lists,
-  but file tabs on other machines are read-only and video plays only locally.
+- macOS, Linux and Windows (whose commands run in WSL): system calls go through `sys.js`, never `pbcopy`,
+  `open`, `sips` or `stat -f` directly. Image diffs and font sheets are drawn with CoreGraphics/CoreText and
+  say so elsewhere. Off macOS, `tools/install.mjs` turns `cmd-` shortcuts into `ctrl-shift-` ones (no
+  ctrl-alt on Windows, where it's AltGr). Remote spaces work for the lists, but file tabs on other
+  machines are read-only and video plays only locally.
 - A space's group follows its git checkout once git answers; until then it uses the space's folder, so a
   space opened in a subfolder can show under that subfolder's parent for a moment.
 - `my-settings` is a copy of Herdr's settings screen from 0.1.21: diff it against `frame/settings/main.js`
@@ -156,7 +164,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   it into a letter tile within 2 s.
 - An agent reporting `blocked` shows "Needs you" in the agents list, a dot on its space and tab, and a
   banner at the top; focusing it dismisses the banner.
-- `python3 -m http.server 5173` in a Herdr terminal appears under Servers as `http.server :5173`.
+- `python3 -m http.server 4174` in a Herdr terminal appears under Servers as `http.server :4174`.
 - Clicking a Markdown file in Files opens an italic tab with the block editor; typing un-italicises it,
   and ⌘W then asks before discarding.
 - From the repo root, `npm test`, `npm run lint` and `npm run check` pass.

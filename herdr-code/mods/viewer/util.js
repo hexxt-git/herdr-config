@@ -3,6 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, appHome, shared, setShared, checking, settings } from "herdr";
 import { createHash } from "crypto";
 import { mkdir } from "fs/promises";
+import { stat } from "./sys.js";
 
 // The viewer's localStorage is scoped to one file, so a choice meant for every tab (wrap, diff layout,
 // image diff mode, Markdown mode) lives in shared "viewer.prefs", which Herdr keeps across restarts.
@@ -53,7 +54,7 @@ const CACHE = "mods/viewer/.cache";
 
 // One cache folder per file version: a new mtime or size gets a fresh folder.
 export async function cacheFor(path) {
-  const st = await exec("stat", ["-f", "%m %z", path]);
+  const st = await stat("%m %z", [path]);
   if (st.code !== 0) throw new Error("This file is no longer available");
   const [mtime, size] = st.stdout.trim().split(" ").map(Number);
   const id = createHash("sha1").update(`${path}|${mtime}|${size}`).digest("hex").slice(0, 16);

@@ -5,6 +5,7 @@ import { div, svg, uniform_list } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
 import { exec, run, notify } from "herdr";
 import { extOf, baseName, fmtBytes, chip, message, cacheFor, searchBox } from "./util.js";
+import { stat } from "./sys.js";
 
 const ROW = 26;
 const LINE = /^(\S)\S*\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\w{3}\s+\d+\s+[\d:]+)\s(.*)$/;
@@ -26,7 +27,7 @@ export class ArchiveKind {
     const { path, on } = this.v;
     try {
       if (on) throw new Error("Archives on other machines can't be opened here");
-      const st = await exec("stat", ["-f", "%z", path]);
+      const st = await stat("%z", [path]);
       this.bytes = Number(st.stdout.trim());
       const r = await exec("bsdtar", ["-tvf", path], { timeout: 120000 });
       if (r.code !== 0) {

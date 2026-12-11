@@ -2,6 +2,7 @@ import { div, svg, uniform_list } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
 import { exec, readTextFile, writeTextFile, notify, settings } from "herdr";
 import { extOf, baseName, fmtBytes, chip, message, sep, markDirty, pin, unsaved, searchBox } from "./util.js";
+import { stat, copyText } from "./sys.js";
 
 const READ = 8 * 1024 * 1024, MAX_ROWS = 200000, ROW = 26, NUM = 52;
 
@@ -111,7 +112,7 @@ export class CsvKind {
   }
 
   copy(text, what) {
-    exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", text]).then(() => notify({ title: `${what} copied`, timeout: 1200 })).catch(() => {});
+    copyText(text).then(() => notify({ title: `${what} copied`, timeout: 1200 })).catch(() => {});
   }
 
   // Sum, average and range for a numeric column; distinct and empty counts for any column.
@@ -231,7 +232,7 @@ export class CsvKind {
   async load(cx) {
     const { path, on } = this.v;
     try {
-      const st = await exec("stat", ["-f", "%z", path], { on }).catch(() => null);
+      const st = await stat("%z", [path], { on }).catch(() => null);
       this.bytes = st?.code === 0 ? Number(st.stdout.trim()) : null;
       const text = this.bytes > 1024 * 1024 || this.bytes === null
         ? (await exec("head", ["-c", String(READ), path], { on, timeout: 60000 })).stdout

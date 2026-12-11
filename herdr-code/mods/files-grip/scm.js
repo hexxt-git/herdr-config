@@ -8,6 +8,7 @@ import { under, baseName, dirName, git, gitDo, fail, icon, openFile, shownViewer
 import { I, toneColor, iconButton, badge, folderDot, sectionHeader, emptyNote, spinner, stop, press, look } from "./ui.js";
 import { openMenu } from "./menu.js";
 import { Graph } from "./graph.js";
+import { trashPaths } from "./sys.js";
 
 const ROW = 24, CAP = 500;
 
@@ -129,7 +130,7 @@ export class Changes {
         if (untracked.length) {
           const r = repo.on
             ? await exec("rm", ["-rf", "--", ...untracked.map(i => under(repo.root, i.path))], { on: repo.on })
-            : await exec("trash", untracked.map(i => under(repo.root, i.path)));
+            : await trashPaths(untracked.map(i => under(repo.root, i.path)));
           if (r.code !== 0) throw new Error(r.stderr.trim());
         }
       } catch (e) { fail("Couldn't discard", e); }

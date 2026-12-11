@@ -22,6 +22,7 @@ import { exec, hc, run, terminals, panes, window, checking } from "herdr";
 import { Logos } from "./logos.js";
 import { spaceMark } from "./spaces.js";
 import { nameOf, isAgent, serverPorts, dockerContainers, containerName } from "./detect.js";
+import { openPath } from "./sys.js";
 
 const EVERY = 3000;
 const DOCKER = /(^|\/)(docker|podman)(\s+compose)?\s.*\b(up|run|start|watch)\b|(^|\/)docker-compose\s.*\bup\b/;
@@ -153,40 +154,63 @@ export class ServerList {
     return `${base(root)} · ${base(s.cwd)}`;
   }
 
+  // The checkout's own name, for a group whose servers run in different app folders.
+  project(s) {
+    return base(this.logos.found[s.cwd]?.root ?? s.cwd) || s.tool;
+  }
+
   go(s) {
     const pane = panes().find((p) => p.terminal === s.terminal);
     run(pane ? "pane.focus" : "terminal.peek", { terminal: s.terminal });
   }
 
+  // Servers started from one terminal (a monorepo's dev task, say) as one group: one block, the logo once.
+  groups() {
+    const by = new Map();
+    for (const s of this.list) (by.get(s.terminal) ?? by.set(s.terminal, []).get(s.terminal)).push(s);
+    return [...by.values()];
+  }
+
+  // One server's line: its app folder (in a group), tool and ports, and the open-in-browser arrow.
+  serverRow(t, s, inGroup) {
+    const url = `http://localhost:${s.ports[0]}`;
+    const ports = `:${s.ports.join(", :")}`;
+    return h_flex().id(`server-${s.key}`).h(22).flex_none().gap(5).items_center().text_size(11.5).text_color(t.dim)
+      .when(inGroup, (el) => el.child(div().flex_none().text_color(t.muted).child(base(s.cwd) || s.tool)))
+      .child(div().flex_none().child(s.docker ? `${s.tool} · docker` : s.tool))
+      .child(div().flex_1().min_w(0).truncate().child(ports))
+      .child(div().id(`server-open-${s.key}`).flex_none().size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
+        .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(`Open ${url}`).accessibility_label(`Open ${url}`)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); openPath(url); })
+        .child(svg("mods/logo-side/arrow-up-right.svg").size(13)));
+  }
+
   rows(t, narrow) {
     if (!this.list.length) return null;
     const focusedTerminal = panes().find((p) => p.focused)?.terminal;
-    const items = this.list.map((s) => {
-      const mark = spaceMark(this.logos.of({ machine: null }, s.cwd), this.name(s), t, t.ansi2, narrow ? 18 : 16);
-      const on = s.terminal === focusedTerminal;
-      const url = `http://localhost:${s.ports[0]}`;
-      const ports = `:${s.ports.join(", :")}`;
-      if (narrow) return h_flex().id(`server-${s.key}`).h(30).flex_none().justify_center().items_center().rounded(6)
-        .hover((st) => st.bg(t.hover)).cursor_pointer().tooltip(`${this.name(s)} · ${s.tool} · ${ports}`)
-        .on_click(() => this.go(s)).child(mark);
-      return h_flex().id(`server-${s.key}`).h(38).flex_none().px(8).gap(9).items_center().rounded(7)
+    const items = this.groups().map((group) => {
+      const [lead] = group;
+      const mark = spaceMark(this.logos.of({ machine: null }, lead.cwd), this.name(lead), t, t.ansi2, narrow ? 20 : 16);
+      const on = lead.terminal === focusedTerminal;
+      if (narrow) return h_flex().flex_none().justify_center().child(h_flex().id(`server-${lead.key}`).relative().w(32).h(30)
+        .justify_center().items_center().rounded(7).when(on, (el) => el.bg(t.selected)).hover((st) => st.bg(t.hover)).cursor_pointer()
+        .tooltip(group.map((s) => `${this.name(s)} · ${s.tool} · :${s.ports.join(", :")}`).join("\n"))
+        .on_click(() => this.go(lead)).child(mark)
+        .when(group.length > 1, (el) => el.child(h_flex().absolute().right(1).bottom(1).min_w(14).h(14).px(3).rounded(7)
+          .border_2().border_color(t.chrome).bg(t.raised).items_center().justify_center()
+          .text_size(9).font_semibold().text_color(t.foreground).child(String(group.length)))));
+      return h_flex().id(`server-group-${lead.key}`).flex_none().px(8).gap(9).items_start().rounded(7)
         .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
-        .cursor_pointer().on_click(() => this.go(s))
-        .child(mark)
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().truncate().text_size(13).text_color(on ? t.foreground : t.muted).child(this.name(s)))
-          .child(h_flex().gap(5).text_size(11.5).text_color(t.dim).min_w(0)
-            .child(div().flex_none().child(s.docker ? `${s.tool} · docker` : s.tool))
-            .child(div().min_w(0).truncate().child(ports))))
-        .child(div().id(`server-open-${s.key}`).flex_none().size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
-          .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(`Open ${url}`).accessibility_label(`Open ${url}`)
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); exec("open", [url]); })
-          .child(svg("mods/logo-side/arrow-up-right.svg").size(13)));
+        .text_color(on ? t.foreground : t.muted).cursor_pointer().on_click(() => this.go(lead))
+        .child(div().pt(11).flex_none().child(mark))
+        .child(v_flex().flex_1().min_w(0).py(5)
+          .child(div().h(18).truncate().text_size(13).child(group.length > 1 ? this.project(lead) : this.name(lead)))
+          .children(group.map((s) => this.serverRow(t, s, group.length > 1))));
     });
     return v_flex().flex_none().max_h(narrow ? 200 : 240).border_t(1).border_color(t.border).pt(4)
       .when(!narrow, (el) => el.child(h_flex().h(28).flex_none().px(16).gap(6).items_center().text_size(11.5).font_medium().text_color(t.dim)
         .child("Servers").child(div().opacity(0.8).child(String(this.list.length)))))
-      .child(v_flex().id("sheet-servers").flex_1().min_h(0).px(narrow ? 0 : 8).pb(6).overflow_y_scrollbar().mode("hover").children(items));
+      .child(v_flex().id("sheet-servers").flex_1().min_h(0).px(narrow ? 0 : 8).pb(6).gap(2).overflow_y_scrollbar().mode("hover").children(items));
   }
 }

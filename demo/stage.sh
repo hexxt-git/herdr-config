@@ -19,7 +19,7 @@ ray=$(do_ space.new "{\"folder\":\"$code/personal/glint\",\"argv\":[\"$agent\",\
 
 do_ space.new "{\"folder\":\"$code/work/orvane-web-checkout\"}" > /dev/null
 web=$(do_ space.new "{\"folder\":\"$code/work/orvane-web\",\"argv\":[\"$agent\",\"checkout\",\"blocked\"]}" | id space)
-do_ tab.new "{\"space\":\"$web\",\"name\":\"dev\",\"argv\":[\"python3\",\"-m\",\"http.server\",\"5173\",\"--directory\",\"public\"],\"focus\":false}" > /dev/null
+do_ tab.new "{\"space\":\"$web\",\"name\":\"dev\",\"argv\":[\"python3\",\"-m\",\"http.server\",\"4174\",\"--directory\",\"public\"],\"focus\":false}" > /dev/null
 
 api=$(do_ space.new "{\"folder\":\"$code/work/orvane-api\",\"argv\":[\"$agent\",\"refunds\",\"working\"]}" | id space)
 do_ tab.new "{\"space\":\"$api\",\"name\":\"dev\",\"argv\":[\"node\",\"src/server.js\"],\"focus\":false}" > /dev/null

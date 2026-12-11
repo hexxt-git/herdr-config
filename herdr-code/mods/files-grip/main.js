@@ -16,6 +16,7 @@ import { Prs } from "./prs.js";
 import { ContextMenu, openMenu } from "./menu.js";
 import { BranchPicker, openBranches } from "./branches.js";
 import { QuickOpen, openQuick, noteRecent } from "./quick.js";
+import { openPath, revealPath, trashPaths } from "./sys.js";
 
 const BUILD = Symbol("build");
 
@@ -405,7 +406,7 @@ class Panel {
       case "delete": return this.remove(rel, dir, cx);
       case "copy-path": return void copyText(abs).catch(e => fail("Couldn't copy", e));
       case "copy-relative": return void copyText(repo ? rp : rel).catch(e => fail("Couldn't copy", e));
-      case "reveal": return void exec("open", ["-R", abs]).catch(() => {});
+      case "reveal": return void revealPath(abs).catch(() => {});
       case "terminal": return run("tab.new", { folder: dir ? abs : dirName(abs) });
       // Search runs from the repository's root (or the panel's folder outside Git).
       case "find-in-folder": {
@@ -494,7 +495,7 @@ class Panel {
       detail: on ? "It is deleted for good on that machine." : dir ? "The folder and everything in it go to the Trash." : "It goes to the Trash.",
       label: on ? "Delete" : "Move to Trash",
     }, cx => cx.spawn(async cx => {
-      const r = on ? await sh(on, 'rm -rf -- "$1"', under(this.root, rel)) : await exec("trash", [under(this.root, rel)]);
+      const r = on ? await sh(on, 'rm -rf -- "$1"', under(this.root, rel)) : await trashPaths([under(this.root, rel)]);
       if (r.code !== 0) fail(`Couldn't delete ${name}`, r.stderr.trim());
       this.refreshNow(cx);
     }));
@@ -749,7 +750,7 @@ class Panel {
   gitBar(t) {
     const b = this.git?.branch, folder = this.root?.split(/[\\/]/).pop() ?? "";
     const folderLabel = div().id("files-root").min_w(0).truncate().text_color(t.dim)
-      .when(Boolean(this.root) && !this.on, el => el.cursor_pointer().hover(s => s.text_color(t.foreground)).tooltip(this.root).on_click(() => { exec("open", [this.root]).catch(() => {}); }))
+      .when(Boolean(this.root) && !this.on, el => el.cursor_pointer().hover(s => s.text_color(t.foreground)).tooltip(this.root).on_click(() => { openPath(this.root).catch(() => {}); }))
       .child(folder);
     const row = h_flex().h(24).flex_none().px(14).gap(8).items_center().text_size(11.5).text_color(t.dim);
     if (!this.repo || !b) return row.child(folderLabel).child(div().flex_1());

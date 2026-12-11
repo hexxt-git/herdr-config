@@ -2,17 +2,19 @@
 // The helper is compiled on first use into .bin/, and again whenever its source is newer.
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, appHome, theme } from "herdr";
+import { exec, appHome, theme, window } from "herdr";
 import { exists } from "fs/promises";
 import { fmtBytes, chip, message, sep, cacheFor } from "./util.js";
+import { stat } from "./sys.js";
 
 const WIDTH = 900;
 
 async function helper() {
   const dir = `${appHome()}/mods/viewer`, bin = `${dir}/.bin/font-sheet`, src = `${dir}/font-sheet.swift`;
-  const st = await exec("stat", ["-f", "%m", src, bin]).catch(() => null);
+  const st = await stat("%m", [src, bin]).catch(() => null);
   const [s, b] = (st?.stdout ?? "").trim().split("\n").map(Number);
   if (await exists(bin) && b >= s) return bin;
+  if (window()?.platform !== "macos") throw new Error("Font sheets are drawn with macOS's CoreText, so they need a Mac");
   await exec("mkdir", ["-p", `${dir}/.bin`]);
   const r = await exec("swiftc", ["-O", src, "-o", bin], { timeout: 300000 });
   if (r.code !== 0) throw new Error("Couldn't build the font previewer (needs the Xcode command line tools)");

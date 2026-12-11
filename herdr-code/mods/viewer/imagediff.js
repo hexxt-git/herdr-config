@@ -3,18 +3,20 @@
 // canvas, SVG included, so every view lines them up; it also counts the changed pixels.
 import { div, image, svg, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, appHome, settings } from "herdr";
+import { exec, appHome, settings, window } from "herdr";
 import { exists, mkdir } from "fs/promises";
 import { extOf, chip, sep, pref, setPref } from "./util.js";
+import { stat } from "./sys.js";
 
 const MODES = [["side", "2-up", "Side by side"], ["swipe", "Swipe", "Swipe between them"], ["fade", "Fade", "Fade from one to the other"], ["heat", "Heat", "Heat map of what changed"]];
 const PAD = 24;
 
 async function helper() {
   const dir = `${appHome()}/mods/viewer`, bin = `${dir}/.bin/image-diff`, src = `${dir}/image-diff.swift`;
-  const st = await exec("stat", ["-f", "%m", src, bin]).catch(() => null);
+  const st = await stat("%m", [src, bin]).catch(() => null);
   const [s, b] = (st?.stdout ?? "").trim().split("\n").map(Number);
   if (await exists(bin) && b >= s) return bin;
+  if (window()?.platform !== "macos") throw new Error("Image diffs are drawn with macOS's CoreGraphics, so they need a Mac");
   await exec("mkdir", ["-p", `${dir}/.bin`]);
   const r = await exec("swiftc", ["-O", src, "-o", bin], { timeout: 300000 });
   if (r.code !== 0) throw new Error("Couldn't build the image comparer (needs the Xcode command line tools)");

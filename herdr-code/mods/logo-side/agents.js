@@ -1,6 +1,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
+import { railBadge } from "./spaces.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -245,7 +246,8 @@ export class AgentList {
       .child(mark(t, status, byPriority));
   }
 
-  rows(t, rail) {
+  // markOf(spaceId, name, t, size): the space's mark, which the rail shows for each agent.
+  rows(t, rail, markOf) {
     const all = terminals();
     if (this.persist) this.restorePins(all);
     const list = agents().map(agent => {
@@ -289,11 +291,13 @@ export class AgentList {
     const ordered = [...pinned, ...rest];
     setAgentOrder(ordered.map(({ agent }) => agent.address));
     // A fixed cell centered in the rail: the rail is wider where window buttons sit above it.
-    if (rail) return ordered.map(({ agent: a }, i) => h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(36).h(26).px(1).gap(3)
-      .rounded(6).flex_none().items_center().when(a.focused, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
-      .tooltip(`${a.space_name} · ${a.tab_name}`).on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(h_flex().flex_1().min_w(0).justify_end().child(appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1))))
-      .child(mark(t, a.status, true))));
+    // On the rail each agent shows its space's mark (every agent's own icon is usually the same one).
+    if (rail) return ordered.map(({ agent: a, state }) => h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).relative().w(32).h(30)
+      .rounded(7).flex_none().items_center().justify_center().when(a.focused, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+      .tooltip(`${a.space_name} · ${a.tab_name} · ${a.program?.name ?? "agent"}`).on_click(() => run("pane.focus", { pane: a.pane }))
+      .child(div().when((state ?? "idle") === "idle" && !a.focused, el => el.opacity(0.45))
+        .child(markOf ? markOf(a.space, a.space_name, t, 20) : appIcon(a.program, 18, t) ?? div()))
+      .children([railBadge(t, state)].filter(Boolean))));
 
     const titles = labelsFor(ordered.map(({ agent }) => agent));
     const shown = focused()?.agent;

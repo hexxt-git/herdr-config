@@ -3,6 +3,7 @@ import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { exec, window, notify } from "herdr";
 import { readdir } from "fs/promises";
 import { cacheFor, fmtBytes, chip, iconButton, message, sep } from "./util.js";
+import { copyText } from "./sys.js";
 
 const MAX_PAGES = 500, RENDER_WIDTH = 1700, GAP = 14, PAD = 20;
 
@@ -163,7 +164,8 @@ export class PdfKind {
   copyPage(cx) {
     const p = this.page;
     cx.spawn(async () => {
-      const r = await exec("sh", ["-c", 'pdftotext -f "$2" -l "$2" -layout -enc UTF-8 "$1" - | pbcopy', "copy", this.v.path, String(p)]).catch(() => null);
+      const text = await exec("pdftotext", ["-f", String(p), "-l", String(p), "-layout", "-enc", "UTF-8", this.v.path, "-"]).catch(() => null);
+      const r = text?.code === 0 ? await copyText(text.stdout).catch(() => null) : null;
       notify(r?.code === 0 ? { title: `Page ${p} text copied`, timeout: 1500 } : { title: "Couldn't copy this page's text", level: "error" });
     });
   }

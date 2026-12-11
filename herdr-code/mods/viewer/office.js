@@ -1,10 +1,15 @@
-// Office files as read-only previews, using what macOS has: textutil for documents, unzip for the
-// XML inside spreadsheets and slides, and the preview picture iWork files carry.
+// Office files as read-only previews: textutil (macOS) or pandoc for documents, unzip for the XML inside
+// spreadsheets and slides, and the preview picture iWork files carry.
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { exec } from "herdr";
 import { extOf, fmtBytes, chip, message, sep, cacheFor } from "./util.js";
 import { CsvKind } from "./csv.js";
+import { stat, imageSize } from "./sys.js";
+
+const TO_HTML = `if command -v textutil >/dev/null; then textutil -convert html -stdout "$1"
+elif command -v pandoc >/dev/null; then pandoc -t html "$1"
+else echo "Install pandoc to preview documents" >&2; exit 1; fi`;
 
 const NAMES = {
   docx: "Word document", doc: "Word document", wordml: "Word document", rtf: "Rich text", rtfd: "Rich text",
@@ -76,10 +81,10 @@ class DocKind {
   async load(cx) {
     const { path, on } = this.v;
     try {
-      const st = await exec("stat", ["-f", "%z", path], { on }).catch(() => null);
+      const st = await stat("%z", [path], { on }).catch(() => null);
       this.bytes = st?.code === 0 ? Number(st.stdout.trim()) : null;
-      const r = await exec("textutil", ["-convert", "html", "-stdout", path], { on, timeout: 60000 });
-      if (r.code !== 0) throw new Error(r.stderr.trim() || "textutil couldn't read this document");
+      const r = await exec("sh", ["-c", TO_HTML, "html", path], { on, timeout: 60000 });
+      if (r.code !== 0) throw new Error(r.stderr.trim() || "Couldn't read this document");
       this.markdown = htmlToMarkdown(r.stdout) || "*This document has no text*";
       this.words = this.markdown.replace(/[#*\\-]/g, " ").match(/\S+/g)?.length ?? 0;
     } catch (e) {
@@ -115,7 +120,7 @@ class SheetKind extends CsvKind {
   async load(cx) {
     const { path, on } = this.v;
     try {
-      const st = await exec("stat", ["-f", "%z", path], { on }).catch(() => null);
+      const st = await stat("%z", [path], { on }).catch(() => null);
       this.bytes = st?.code === 0 ? Number(st.stdout.trim()) : null;
       const shared = await unzip(path, "xl/sharedStrings.xml", on).catch(() => "");
       this.strings = [...shared.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => texts(m[1]));
@@ -177,7 +182,7 @@ class SlidesKind {
   async load(cx) {
     const { path, on } = this.v;
     try {
-      const st = await exec("stat", ["-f", "%z", path], { on }).catch(() => null);
+      const st = await stat("%z", [path], { on }).catch(() => null);
       this.bytes = st?.code === 0 ? Number(st.stdout.trim()) : null;
       const list = await exec("unzip", ["-Z1", path], { on });
       const files = list.stdout.split("\n").filter(f => /^ppt\/slides\/slide\d+\.xml$/.test(f))
@@ -229,9 +234,7 @@ class PreviewKind {
       if (!name) throw new Error("This file has no preview picture");
       const out = `${cache.abs}/preview.${extOf(name)}`;
       await exec("sh", ["-c", 'unzip -p "$1" "$2" > "$3"', "unzip", path, name, out]);
-      const r = await exec("sips", ["-g", "pixelWidth", "-g", "pixelHeight", out]);
-      this.w = Number(/pixelWidth: (\d+)/.exec(r.stdout)?.[1]) || 800;
-      this.h = Number(/pixelHeight: (\d+)/.exec(r.stdout)?.[1]) || 600;
+      [this.w, this.h] = await imageSize(out) ?? [800, 600];
       this.src = `${cache.rel}/preview.${extOf(name)}`;
       this.v.pictureAdded();
     } catch (e) {

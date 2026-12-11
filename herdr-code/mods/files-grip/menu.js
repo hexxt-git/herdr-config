@@ -2,11 +2,12 @@
 // the panel through shared "files.request" ({ n, root, action, target }) and closes.
 
 import { v_flex, ScrollHandle } from "gpui-base";
-import { props, closeOverlay, openOverlay, setShared, theme, checking } from "herdr";
+import { props, closeOverlay, openOverlay, setShared, theme, checking, window } from "herdr";
 import { I, look, menuRow, menuDivider, pressed } from "./ui.js";
 import { Entrance, popIn, below } from "./motion.js";
 
 const ROW = 30, DIVIDER = 9;
+const revealLabel = () => (window()?.platform === "macos" ? "Reveal in Finder" : "Show in folder");
 
 export function items(spec) {
   const t = spec.target ?? {};
@@ -26,7 +27,7 @@ export function items(spec) {
         "-",
         ["copy-path", "copy", "Copy path"],
         ["copy-relative", "copy", "Copy relative path"],
-        ["reveal", "folder-open", "Reveal in Finder", !spec.on],
+        ["reveal", "folder-open", revealLabel(), !spec.on],
         ["terminal", "terminal", "Open in terminal"],
         ...(t.dir ? [["find-in-folder", "search", "Find in folder…"]] : []),
         ...(t.root ? ["-", ["refresh", "refresh-cw", "Refresh"], ["collapse", "list-collapse", "Collapse folders"]] : []),
@@ -41,7 +42,7 @@ export function items(spec) {
         ...(merge ? [["stage-path", "plus", "Mark resolved (stage)"]] : staged ? [["unstage-path", "minus", "Unstage"]] : [["stage-path", "plus", "Stage"], ["discard-path", "undo-2", "Discard changes"]]),
         "-",
         ["copy-relative", "copy", "Copy relative path"],
-        ["reveal", "folder-open", "Reveal in Finder", !spec.on],
+        ["reveal", "folder-open", revealLabel(), !spec.on],
         ...(t.untracked ? [["ignore", "eye-off", "Add to .gitignore"]] : []),
         ...(!t.untracked ? [["history", "history", "File history"]] : []),
       ];
@@ -51,7 +52,7 @@ export function items(spec) {
         ...(t.staged ? [["unstage", "minus", "Unstage folder"]] : [["stage", "plus", "Stage folder"], ["discard", "undo-2", "Discard changes in folder"]]),
         "-",
         ["copy-relative", "copy", "Copy relative path"],
-        ["reveal", "folder-open", "Reveal in Finder", !spec.on],
+        ["reveal", "folder-open", revealLabel(), !spec.on],
         ["find-in-folder", "search", "Find in folder…"],
       ];
     case "scm":

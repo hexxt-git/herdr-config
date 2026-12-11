@@ -4,6 +4,7 @@ import { div, svg, uniform_list } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
 import { exec, settings, notify } from "herdr";
 import { fmtBytes, chip, message, sep } from "./util.js";
+import { stat, copyText } from "./sys.js";
 
 const PAGE = 500, ROW = 26, HEAD = 30, COL = 180, NUM = 56, SIDE = 220;
 const q = name => `"${name.replace(/"/g, '""')}"`;
@@ -30,7 +31,7 @@ export class SqliteKind {
 
   async load(cx) {
     try {
-      const st = await exec("stat", ["-f", "%z", this.v.path], { on: this.v.on });
+      const st = await stat("%z", [this.v.path], { on: this.v.on });
       this.bytes = st.code === 0 ? Number(st.stdout.trim()) : null;
       this.tables = await this.sqlite("SELECT name, type FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name");
       for (const t of this.tables) {
@@ -100,7 +101,7 @@ export class SqliteKind {
     else if (e.keystroke === "cmd-l") this.sql.focus();
     else if (e.keystroke === "cmd-c" && this.sel) {
       const v = this.result.rows[this.sel.i]?.[this.sel.c];
-      exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", v === null || v === undefined ? "" : String(v)])
+      copyText(v === null || v === undefined ? "" : String(v))
         .then(() => notify({ title: "Cell copied", timeout: 1200 })).catch(() => {});
     }
   }

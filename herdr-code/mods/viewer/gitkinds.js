@@ -8,6 +8,7 @@ import { parseDiff, DiffView, splitPreference } from "./diff.js";
 import { hunkPatch, relTime } from "./gitparse.js";
 import { chip, message, sep, baseName, kindOf, extOf } from "./util.js";
 import { ImageDiff } from "./imagediff.js";
+import { stat, copyText } from "./sys.js";
 
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 export const git = (root, on, args, timeout) => exec("git", [...READ, ...args], { cwd: root, on, timeout });
@@ -244,7 +245,7 @@ export class GitDiffKind {
 
   // Git replaces the index file on every write (a new inode); %Fm has sub-second precision.
   async stampNow() {
-    const r = await exec("stat", ["-f", "%i:%Fm:%z", this.v.path, this.indexPath ?? "/dev/null"]).catch(() => null);
+    const r = await stat("%i:%Fm:%z", [this.v.path, this.indexPath ?? "/dev/null"]).catch(() => null);
     return r?.stdout ?? null;
   }
 
@@ -353,7 +354,7 @@ export class CommitKind {
           .child(div().text_color(t.muted).child(i.author))
           .child(div().child(`${relTime(i.time)} · ${new Date(i.time * 1000).toLocaleString()}`))
           .child(div().id("commit-sha").font_family(settings().font_family).cursor_pointer().hover(s => s.text_color(t.foreground)).tooltip("Copy commit id")
-            .on_click(() => { exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", i.sha]).catch(() => {}); notify({ title: "Commit id copied", body: i.sha, level: "success", timeout: 2500 }); })
+            .on_click(() => { copyText(i.sha).catch(() => {}); notify({ title: "Commit id copied", body: i.sha, level: "success", timeout: 2500 }); })
             .child(i.short))
           .when(this.stash, el => el.child(div().child(this.ref)))))
       .child(div().flex_1().min_h(0).child(this.view.body(t, { width: this.v.size.width, height: this.v.size.height - HEAD })));
