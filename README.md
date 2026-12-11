@@ -71,8 +71,6 @@ Also here:
 
 - [`vscode/graphite-deep-themes/`](vscode/graphite-deep-themes): matching VS Code themes (`hexxt-theme`,
   `Graphite Deep`).
-- [`claude-skills/herdr-maintain/`](claude-skills/herdr-maintain): a Claude Code skill for setting and
-  debugging the project logos.
 - [`demo/`](demo): the throwaway demo behind the screenshots.
 
 ## Install
@@ -107,7 +105,6 @@ The side panels that read your own data say "Not set up" until you do this:
   Both come from the meal tracker bot's Settings → API access. Until the file exists the panel shows how
   to set it up, with a Check again button.
 
-- Claude skill: copy `claude-skills/herdr-maintain/` to `~/.claude/skills/herdr-maintain/`.
 - VS Code: copy `vscode/graphite-deep-themes/` to `~/.vscode/extensions/local.graphite-deep-0.0.1/`.
 
 Built for macOS. `gpui-kit.d.ts` is left out of the mods; Herdr writes it to `~/.config/herdr-app/`.
