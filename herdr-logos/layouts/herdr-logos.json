@@ -475,5 +475,8 @@
   ],
   "preview": "layouts/herdr-logos.png",
   "terminal_menu": "my-menu",
+  "link_handlers": [
+    "files-grip"
+  ],
   "toast": "my-toast"
 }

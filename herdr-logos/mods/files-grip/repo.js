@@ -157,6 +157,9 @@ function iconPath(path, dir, open, dark) {
   return `mods/files-grip/icons/${id ?? ICONS.file}.svg`;
 }
 
+// Files that `open` and Cmd-click still send to their usual app: web pages belong in the browser.
+export const PASS_THROUGH = /\.(html?|xhtml|webloc|url|app)$/i;
+
 const VIDEO = /\.(mp4|m4v|mov|qt|webm|mkv|avi|mpe?g|m2v|m2ts|mts|3gp|3g2|ogv|flv|f4v|wmv|asf|vob|mxf|hevc|h26[45]|divx|rmvb?|y4m)$/i;
 
 // Opens a file (or a view of it) in a viewer tab of the shown space. An open tab for the same thing is

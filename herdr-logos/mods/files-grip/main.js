@@ -74,6 +74,15 @@ function claim(what) {
   return true;
 }
 
+// files-grip.open:{"path","root","line","col"} from bin/open, the `open` that Herdr terminals use.
+function openRequest(json) {
+  let req;
+  try { req = JSON.parse(json); } catch { return; }
+  if (typeof req?.path !== "string") return;
+  const goto = req.line ? { line: req.line, col: req.col ?? 1, len: 0 } : null;
+  openFile({ path: req.path, root: req.root ?? null, keep: true, goto });
+}
+
 class Panel {
   constructor(cx) {
     this.mode = MODES.some(([m]) => m === localStorage.getItem("mode")) ? localStorage.getItem("mode") : "files";
@@ -104,6 +113,7 @@ class Panel {
         else if (c === "branches" && this.repo) openBranches({ root: this.repo.root, on: this.repo.on, centered: true });
         else if (c.startsWith("find:")) { this.setMode("search", cx); this.search.query.set_value(c.slice(5)); this.search.run(cx); }
         else if (c.startsWith("act:") && claim(`${this.repo?.root ?? this.root}|${c}`)) this.act(c.slice(4), { rel: "", dir: true, root: true }, cx);
+        else if (c.startsWith("open:") && claim(c)) openRequest(c.slice(5));
         cx.notify();
       }
     });

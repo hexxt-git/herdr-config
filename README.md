@@ -57,6 +57,9 @@ The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`
   - Diff and commit tabs show changes side by side or unified, with syntax highlighting.
   - Image diffs (PNG, JPEG, SVG and anything else macOS reads) show both versions side by side, a swipe
     slider, a fade, or a heat map with how much changed. An SVG can also show its source diff.
+  - Files opened from a terminal land here too, so agents need no telling: `open file` (from you or an
+    agent) and Cmd-click on a path (`file.ts:42` goes to the line) open a tab in the shown space. Web
+    pages, folders, URLs and any `open` flag (`-a`, `-R`) still go to macOS.
 - **Go to** (⌘O, `my-picker`): every space and tab, named after what its agent is doing.
 - **Command palette** (⌘⇧P, `my-palette`) with this layout's shortcuts.
 - **Look**: themes `hexxt-theme` and `hexxt-ayu`, and the same near-black card for every menu and dialog:
@@ -78,6 +81,11 @@ Also here:
 2. Merge `herdr-logos/keys.json` and `herdr-logos/programs.json` into the files of the same name there.
 3. Run `herdr-app check ~/.config/herdr-app/mods/<name>` for each mod, then
    `herdr-app do layout.switch '{"name":"herdr-logos"}'`. `ctrl-shift-l` switches back.
+4. For `open` in Herdr terminals, add this to `~/.zshrc` (needs Node 22+). Outside Herdr nothing changes:
+
+   ```sh
+   [ -n "$HC_TERMINAL_SOCKET" ] && export PATH="$HOME/.config/herdr-app/mods/files-grip/bin:$PATH"
+   ```
 
 Optional:
 
