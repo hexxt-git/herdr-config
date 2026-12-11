@@ -4,7 +4,7 @@
 import { View, div, svg, PathBuilder } from "gpui-kit";
 import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, rows, panelFade } from "./grip.js";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { home, readTextFile, theme, window, settings, checking } from "herdr";
+import { home, readTextFile, theme, window, settings, checking, shared } from "herdr";
 
 const REFRESH_MS = 5 * 60_000;
 const MAX_DAYS_AGO = 30;
@@ -138,6 +138,13 @@ export default class Meals extends View {
       .child(div().h(height).rounded(height / 2).w(Math.round(width * ratio)).bg(color));
   }
 
+  // The summary fits the panel's height (reported by the grip): a short panel shrinks the rings instead of
+  // cutting them off. Its padding is 16, under the 32 pt header.
+  ringSize() {
+    const height = (shared("panels.heights") ?? {}).meals;
+    return height ? Math.max(52, Math.min(RING_SIZE, height - 48)) : RING_SIZE;
+  }
+
   // Concentric rings, outermost first, each filled clockwise to its ratio.
   rings(t, items, size = RING_SIZE, stroke = 5, step = 8) {
     const paint = (path, c) => globalThis.window.paint_path(path, c).absolute().top(0).left(0).size_full();
@@ -167,16 +174,18 @@ export default class Meals extends View {
       label, value: totals[field], goal: goals?.[field],
       color: tone(key, totals[field], goals?.[field], t.foreground + MACRO_ALPHA[i]),
     }));
+    const size = this.ringSize(), tight = size < RING_SIZE;
+    const scale = size / RING_SIZE;
     const rings = this.rings(t, [
       { ratio: ratio(totals.kcal, goal), color: tone("kcal", totals.kcal, goal, t.foreground) },
       ...macros.map((m) => ({ ratio: ratio(m.value, m.goal), color: m.color })),
-    ]);
+    ], size, 5 * scale, 8 * scale);
     const text = v_flex().flex_1().min_w(0)
-      .child(h_flex().gap(4).text_size(14).text_color(t.muted)
+      .child(h_flex().gap(4).text_size(tight ? 13 : 14).text_color(t.muted)
         .child(div().text_color(tone("kcal", totals.kcal, goal, t.foreground)).child(num(totals.kcal)))
         .child(div().child(goal ? `of ${num(goal)} kcal` : "kcal"))
         .when(Boolean(note), (el) => el.child(div().child(`· ${note}`))))
-      .child(v_flex().gap(4).pt(10).children(macros.map((m) => h_flex().gap(8).items_center().text_size(12)
+      .child(v_flex().gap(tight ? 1 : 4).pt(tight ? 4 : 10).children(macros.map((m) => h_flex().gap(8).items_center().text_size(tight ? 11.5 : 12)
         .child(div().size(7).rounded(4).flex_none().bg(m.color))
         .child(div().w(52).flex_none().text_color(t.muted).child(m.label))
         .child(div().min_w(0).truncate().text_color(t.dim).child(m.goal ? `${Math.round(m.value)} / ${m.goal} g` : grams(m.value))))));
@@ -298,7 +307,7 @@ export default class Meals extends View {
   skeletonSummary(t) {
     const block = (w, h) => div().w(w).h(h).rounded(h / 2).bg(t.raised).flex_none();
     return h_flex().gap(20).px(14).pt(4).pb(12).items_center()
-      .child(div().size(RING_SIZE).rounded(RING_SIZE / 2).bg(t.raised).flex_none())
+      .child(div().size(this.ringSize()).rounded(this.ringSize() / 2).bg(t.raised).flex_none())
       .child(v_flex().flex_1().gap(8)
         .child(block(150, 10))
         .child(block(110, 9)).child(block(110, 9)).child(block(110, 9)));
