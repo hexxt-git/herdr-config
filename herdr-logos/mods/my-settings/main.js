@@ -2,6 +2,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
+import { Entrance, riseIn } from "./motion.js";
 import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, layouts, shared, setShared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, openOverlay, checking, notify, window } from "herdr";
 
 const I = (name) => `mods/my-settings/${name}.svg`;
@@ -48,8 +49,9 @@ export default class Settings extends View {
       setShared("scrim.token", token);
       this.scrim = openOverlay({ ...SCRIM, props: { token } });
     }
+    this.entrance = new Entrance(cx);
     const asked = props()?.section;
-    this.section = SECTIONS.some((s) => s.id === asked) ? asked : "look";
+    this.section =SECTIONS.some((s) => s.id === asked) ? asked : "look";
     this.picking = null; // "font" | "ui_font" | "wsl" while its list is open
     this.filter = "";
     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
@@ -1207,7 +1209,7 @@ export default class Settings extends View {
             .when(s.id === "updates" && waiting, (el) => el.child(div().w(7).h(7).rounded(4).bg(t.accent)));
         }),
       );
-    return h_flex()
+    return riseIn(h_flex(), this.entrance)
       .id("settings")
       .track_focus(this.handle)
       .when(Boolean(this.picking), (el) => el.on_action("overlay.close", (_e, cx) => {

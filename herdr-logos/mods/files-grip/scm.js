@@ -5,7 +5,7 @@ import { v_flex, h_flex, TextareaState, Textarea, Scrollbar } from "gpui-base";
 import { exec, checking, notify } from "herdr";
 import { pathTree, parseStashes, relTime, shortTime } from "./git.js";
 import { under, baseName, dirName, git, gitDo, fail, icon, openFile, shownViewerTab } from "./repo.js";
-import { I, toneColor, iconButton, badge, folderDot, sectionHeader, emptyNote, spinner, stop, look } from "./ui.js";
+import { I, toneColor, iconButton, badge, folderDot, sectionHeader, emptyNote, spinner, stop, press, look } from "./ui.js";
 import { openMenu } from "./menu.js";
 import { Graph } from "./graph.js";
 
@@ -297,7 +297,7 @@ export class Changes {
     const g = this.p.git?.groups;
     if (!this.p.repo) return [];
     return [
-      iconButton(t, "scm-view", I(this.view === "tree" ? "list" : "list-tree"), this.view === "tree" ? "View as list" : "View as tree", cx => { this.act("scm-view", {}, cx); cx.notify(); }),      iconButton(t, "scm-more", I("ellipsis"), "More actions", () => openMenu({ kind: "scm", panel: this.p.id, root: this.p.root, on: this.p.on ?? null,
+      iconButton(t, "scm-view", I(this.view === "tree" ? "list" : "list-tree"), this.view === "tree" ? "View as list" : "View as tree", cx => { this.act("scm-view", {}, cx); cx.notify(); }),      iconButton(t, "scm-more", I("ellipsis"), "More actions", () => openMenu({ kind: "scm", fromButton: true, panel: this.p.id, root: this.p.root, on: this.p.on ?? null,
         target: { staged: g?.staged.length ?? 0, changes: g?.changes.length ?? 0, stashes: this.stashes.length, upstream: Boolean(this.p.git?.branch?.upstream), hasHead: this.hasHead,
           operation: this.p.operation ?? null, conflicts: g?.merge.length ?? 0 } })),
     ];
@@ -346,8 +346,8 @@ export class Changes {
             .when(b.ahead > 0, e => e.child(svg(I("arrow-up")).size(10)).child(String(b.ahead))))))
         .child(div().id("scm-commit-more").w(26).h_full().flex().items_center().justify_center().rounded_r(7).bg(t.raised).text_color(t.muted)
           .cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("More commit actions")
-          .on_mouse_down("left", stop)
-          .on_click(() => openMenu({ kind: "commit", panel: this.p.id, root: this.p.root, on: this.p.on ?? null, target: { hasHead: this.hasHead, upstream: Boolean(b?.upstream) } }))
+          .on_mouse_down("left", press)
+          .on_click(() => openMenu({ kind: "commit", fromButton: true, panel: this.p.id, root: this.p.root, on: this.p.on ?? null, target: { hasHead: this.hasHead, upstream: Boolean(b?.upstream) } }))
           .child(svg(I("chevron-down")).size(12))));
   }
 

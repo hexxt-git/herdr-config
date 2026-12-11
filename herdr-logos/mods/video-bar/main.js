@@ -5,6 +5,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, exec, focused, panes, readTextFile, settings, theme, window } from "herdr";
+import { Entrance, fadeIn } from "./motion.js";
 
 const WIDTH = 680;
 
@@ -174,7 +175,7 @@ export default class VideoBar extends View {
       .on_click((_e, cx) => { this.send(`speed ${x}`); cx.notify(); })
       .child(`${x}×`)));
     const subs = s.subs ?? [], tracks = s.audio_tracks ?? [];
-    return v_flex().w_full().pb(4).gap(2)
+    return fadeIn(v_flex().id("video-settings"), this.menuFade).w_full().pb(4).gap(2)
       .child(this.section(t, "Speed", [speeds]))
       .when(subs.length > 0, el => el.child(this.section(t, "Subtitles", [
         this.option(t, "sub-off", "Off", s.sub === null, () => this.send("sub off")),
@@ -192,6 +193,8 @@ export default class VideoBar extends View {
     const t = theme(), l = look(t);
     const cue = s.captions && s.cues?.length ? s.cues.find(c => c[0] <= this.now() && this.now() < c[1])?.[2] : null;
     const hoverAt = this.hover && s.duration ? this.hover.frac * s.duration : null;
+    this.menuFade ??= new Entrance();
+    this.menuFade.watch(Boolean(this.menu), cx);
     return v_flex().id("video-bar").w(WIDTH).pl(8).pr(16).py(2).gap(2).text_size(12).text_color(l.hint)
       .on_mouse_move((e) => { this.barLeft = e.position.x - e.local_position.x; })
       .on_mouse_down_out((_e, cx) => { if (this.menu) { this.menu = false; cx.notify(); } })

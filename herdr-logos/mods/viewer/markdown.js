@@ -1,7 +1,7 @@
 // Markdown, edited the way Notion does it: a column of blocks, each its own text field, so a click
 // puts the caret where it lands. Blocks with inline markup (links, bold, `code`) show formatted until
 // focused. "/" opens the block menu, Markdown prefixes ("# ", "- ", "[] ", "> ", "```", "---") convert
-// a paragraph as you type, the gutter's + adds a block and its handle opens a menu or drags the block.
+// a paragraph as you type, the gutter's + adds a block and its handle drags the block.
 // "Source" shows the raw file in the code editor.
 //
 // A key reaches on_key_down without our knowing whether the field has acted on it yet, so changes are
@@ -15,6 +15,7 @@ import { exists } from "fs/promises";
 import { TextKind } from "./text.js";
 import { sep, message, look, menuPanel, menuRow, menuLabel, menuDivider, cacheFor, extOf, pref, setPref } from "./util.js";
 import { languageFor } from "./lang.js";
+import { Entrance, popIn } from "./motion.js";
 import { parse, serialize, block, LIST, TEXTUAL, numberOf } from "./mdblocks.js";
 
 const I = name => `mods/viewer/icons/${name}.svg`;
@@ -43,6 +44,7 @@ const SHORTCUTS = [
   [/^[-*+]\s/, { type: "bullet" }], [/^1[.)]\s/, { type: "number" }], [/^>\s/, { type: "quote" }],
 ];
 const GUTTER = 52;
+const CODE_MARGIN = 4;
 const EDITABLE = [...TEXTUAL, "raw"];
 const MARKUP = /(\*\*|__|`|~~|!?\[[^\]]*\]\(|<\/?[a-z]|https?:\/\/|(^|[\s(])[*_][^\s*_][^*_]*[*_](?=[\s).,!?:;]|$))/i;
 
@@ -727,7 +729,7 @@ export class MarkdownKind extends TextKind {
         onClick: cx => { this.menu.index = i; this.pickMenu(cx); } }));
     });
     if (!items.length) rows.push(div().px(9).py(7).text_color(look(t).hint).child("No matching blocks"));
-    return div().ml(GUTTER).mt(4).mb(8).flex_none()
+    return popIn(div().id("block-menu-in"), this.menuFade).ml(GUTTER).mt(4).mb(8).flex_none()
       .child(menuPanel(t, "block-menu", rows, 240).max_h(360).overflow_y_scrollbar());
   }
 
@@ -951,8 +953,10 @@ export class MarkdownKind extends TextKind {
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .accessibility_label("Copy code")
             .on_click(() => exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", b.text]).then(() => notify({ title: "Code copied", timeout: 1200 })).catch(() => {})).child("Copy")))
-        .child(div().h(count * lh + 18).px(4).pb(10).child(this.codes.has(b.id)
-          ? Editor.new(this.codes.get(b.id)).font_family(s.font_family).text_size(s.font_size).size_full()
+        // The editor keeps a few lines of margin below the cursor and scrolls to make room when the box is
+        // exactly as tall as the text: it is drawn that much taller and clipped, so it never scrolls.
+        .child(div().h(count * lh + 18).px(4).pb(10).overflow_hidden().child(this.codes.has(b.id)
+          ? Editor.new(this.codes.get(b.id)).font_family(s.font_family).text_size(s.font_size).w_full().h((count + CODE_MARGIN) * lh + 8)
           : div().child(b.text)));
     }
     if (b.type === "divider") return div().w_full().h(st.line).flex().items_center().child(div().w_full().h(1).bg(active ? t.accent : t.border));
@@ -1018,7 +1022,7 @@ export class MarkdownKind extends TextKind {
         .on_click((_e, cx) => this.addBelow(b, cx))
         .child(svg("mods/viewer/plus.svg").size(14)))
       .child(div().id(`grip-${b.id}`).w(18).h(22).rounded(5).flex().items_center().justify_center().cursor_grab()
-        .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Drag to move · click for options")
+        .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Drag to move")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.drag = { id: b.id, moved: false }; })
         .child(svg("mods/viewer/grip.svg").size(14)));
     const content = h_flex().flex_1().min_w(0).items_start().pl(indent)
@@ -1074,6 +1078,8 @@ export class MarkdownKind extends TextKind {
     if (this.binary) return super.body(t);
     if (!this.state) return message(t, "Loading…");
     if (this.mode === "source") return super.body(t);
+    this.menuFade ??= new Entrance();
+    this.menuFade.watch(this.menu ? `${this.menu.id}|${this.menu.kind}` : null, cx);
     const outline = this.outline && this.v.size.width >= 760;
     const narrow = this.v.size.width - (outline ? 220 : 0) < 760;
     const hidden = this.hidden();
@@ -1105,7 +1111,6 @@ export class MarkdownKind extends TextKind {
           this.drag = null;
           const b = this.find(d.id);
           if (b && d.moved && d.over) this.move(b, this.index(d.over.id) + (d.over.after ? 1 : 0), cx);
-          else if (b && !d.moved) { this.active = b.id; this.openMenu({ id: b.id, kind: "block", index: 0 }); }
           cx.notify();
         });
   }

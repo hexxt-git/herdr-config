@@ -2,7 +2,7 @@
 // The URL and key live in ~/.config/meal-tracker/api.json: { "url": ".../telegram-webhook/api", "key": "mt_..." }.
 // Days are cached by date in localStorage, so a day seen once shows at once, even after a restart.
 import { View, div, svg, PathBuilder } from "gpui-kit";
-import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, rows } from "./grip.js";
+import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, rows, panelFade } from "./grip.js";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { home, readTextFile, theme, window, settings, checking } from "herdr";
 
@@ -14,6 +14,10 @@ const STALE_RECENT_MS = 60_000;
 const STALE_OLD_MS = 30 * 60_000;
 const CONFIG = () => `${home()}/.config/meal-tracker/api.json`;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MACROS = [["p", "Protein", "protein_g"], ["c", "Carbs", "carbs_g"], ["f", "Fat", "fat_g"]];
+// Hex alpha appended to the theme foreground: one grey per macro ring, fading inward.
+const MACRO_ALPHA = ["c0", "8a", "55"];
+const RING_SIZE = 108;
 
 const num = (n) => Math.round(n).toLocaleString("en-US");
 const grams = (n) => `${Math.round(n)}g`;
@@ -134,57 +138,54 @@ export default class Meals extends View {
       .child(div().h(height).rounded(height / 2).w(Math.round(width * ratio)).bg(color));
   }
 
-  ring(t, value, goal, color, label, size = 68, stroke = 6) {
-    const r = ((size / 2 - stroke / 2) / size) * 100;
-    const point = (deg) => {
-      const a = (deg * Math.PI) / 180;
-      return [`${50 + r * Math.sin(a)}%`, `${50 - r * Math.cos(a)}%`];
-    };
-    const arc = (sweep) => {
+  // Concentric rings, outermost first, each filled clockwise to its ratio.
+  rings(t, items, size = RING_SIZE, stroke = 5, step = 8) {
+    const paint = (path, c) => globalThis.window.paint_path(path, c).absolute().top(0).left(0).size_full();
+    const arc = (radius, sweep) => {
+      const r = (radius / size) * 100;
+      const point = (deg) => {
+        const a = (deg * Math.PI) / 180;
+        return [`${50 + r * Math.sin(a)}%`, `${50 - r * Math.cos(a)}%`];
+      };
       const p = PathBuilder.stroke(stroke).move_to(...point(0));
       if (sweep >= 359.9) return p.arc_to(`${r}%`, `${r}%`, 0, false, true, ...point(180)).arc_to(`${r}%`, `${r}%`, 0, false, true, ...point(359.99)).build();
       return p.arc_to(`${r}%`, `${r}%`, 0, sweep > 180, true, ...point(sweep)).build();
     };
-    const ratio = goal > 0 ? Math.min(1, value / goal) : 0;
-    const paint = (path, c) => globalThis.window.paint_path(path, c).absolute().top(0).left(0).size_full();
-    return v_flex().items_center().gap(5).flex_1()
-      .child(div().relative().size(size).flex_none()
-        .child(paint(arc(360), t.raised))
-        .when(ratio > 0.005, (el) => el.child(paint(arc(ratio * 360), color)))
-        .child(v_flex().absolute().inset_0().items_center().justify_center()
-          .child(div().text_size(15).font_semibold().text_color(t.foreground).child(String(Math.round(value))))
-          .child(div().text_size(9.5).text_color(t.dim).child(goal ? `/ ${goal}g` : "g"))))
-      .child(div().text_size(11).text_color(t.muted).child(label));
+    return div().relative().size(size).flex_none().children(items.flatMap(({ ratio, color }, i) => {
+      const radius = size / 2 - stroke / 2 - i * step;
+      return ratio > 0.005 ? [paint(arc(radius, 360), t.raised), paint(arc(radius, ratio * 360), color)] : [paint(arc(radius, 360), t.raised)];
+    }));
   }
 
-  // Calories as a bar, macros as rings; `note` replaces the kcal-left line (the week's average shows how many days).
+  // Calories as the outer ring, macros inside it; `note` replaces the kcal-left line (the week's average shows how many days).
   summary(t, totals, goals, note) {
     const goal = goals?.kcal ?? 0;
-    const left = goal - totals.kcal;
     const objective = goals?.objective;
     const tone = (key, value, target, color) => (target && value > target ? this.overColor(t, objective, key, color) : color);
-    const kcal = v_flex().gap(10)
-      .child(h_flex().items_end().gap(6)
-        .child(div().text_size(24).font_semibold().text_color(t.foreground).child(num(totals.kcal)))
-        .child(div().pb(4).text_size(12).text_color(t.dim).child(goal ? `/ ${num(goal)} kcal` : "kcal"))
-        .child(div().flex_1())
-        .child(div().pb(4).text_size(12).text_color(left < 0 ? tone("kcal", totals.kcal, goal, t.muted) : t.muted)
-          .child(note ?? (!goal ? "" : left < 0 ? `${num(-left)} over` : `${num(left)} left`))))
-      .child(h_flex().child(this.bar(t, "kcal", totals.kcal, goal, tone("kcal", totals.kcal, goal, t.accent), 8)));
-    const rings = h_flex()
-      .child(this.ring(t, totals.protein_g, goals?.protein_g, tone("p", totals.protein_g, goals?.protein_g, t.ansi4), "Protein"))
-      .child(this.ring(t, totals.carbs_g, goals?.carbs_g, tone("c", totals.carbs_g, goals?.carbs_g, t.ansi3), "Carbs"))
-      .child(this.ring(t, totals.fat_g, goals?.fat_g, tone("f", totals.fat_g, goals?.fat_g, t.ansi5), "Fat"));
-    // Wide: calories on the left, the three rings beside them in a fixed block.
-    if (isWide(this)) return h_flex().gap(24).px(14).pt(4).pb(14).items_center()
-      .child(kcal.flex_1().min_w(0))
-      .child(rings.w(300).flex_none());
-    return v_flex().gap(10).px(14).pt(4).pb(12).child(kcal).child(rings.pt(6));
+    const ratio = (value, target) => (target > 0 ? Math.min(1, value / target) : 0);
+    const macros = MACROS.map(([key, label, field], i) => ({
+      label, value: totals[field], goal: goals?.[field],
+      color: tone(key, totals[field], goals?.[field], t.foreground + MACRO_ALPHA[i]),
+    }));
+    const rings = this.rings(t, [
+      { ratio: ratio(totals.kcal, goal), color: tone("kcal", totals.kcal, goal, t.foreground) },
+      ...macros.map((m) => ({ ratio: ratio(m.value, m.goal), color: m.color })),
+    ]);
+    const text = v_flex().flex_1().min_w(0)
+      .child(h_flex().gap(4).text_size(14).text_color(t.muted)
+        .child(div().text_color(tone("kcal", totals.kcal, goal, t.foreground)).child(num(totals.kcal)))
+        .child(div().child(goal ? `of ${num(goal)} kcal` : "kcal"))
+        .when(Boolean(note), (el) => el.child(div().child(`· ${note}`))))
+      .child(v_flex().gap(4).pt(10).children(macros.map((m) => h_flex().gap(8).items_center().text_size(12)
+        .child(div().size(7).rounded(4).flex_none().bg(m.color))
+        .child(div().w(52).flex_none().text_color(t.muted).child(m.label))
+        .child(div().min_w(0).truncate().text_color(t.dim).child(m.goal ? `${Math.round(m.value)} / ${m.goal} g` : grams(m.value))))));
+    return h_flex().gap(20).px(14).pt(4).pb(12).items_center().child(rings).child(text);
   }
 
   card(t, m) {
     const open = this.open.has(m.id);
-    const chip = (text, color) => div().px(6).py(1).rounded(10).bg(color + "22").text_color(color).text_size(10.5).flex_none().child(text);
+    const chip = (text) => div().px(6).py(1).rounded(10).bg(t.raised).text_color(t.muted).text_size(10.5).flex_none().child(text);
     return v_flex().id(`meal-${m.id}`).flex_none().rounded(10).p(10).gap(6).bg(t.canvas).cursor_pointer()
       .hover((s) => s.bg(t.chrome))
       .on_click((_e, cx) => { open ? this.open.delete(m.id) : this.open.add(m.id); cx.notify(); })
@@ -194,9 +195,9 @@ export default class Meals extends View {
         .child(div().flex_none().text_size(12).text_color(t.foreground).child(`${num(m.kcal)}`))
         .child(svg(`mods/files-grip/chevron-${open ? "down" : "right"}.svg`).flex_none().mt(2).size(12).text_color(t.dim)))
       .child(h_flex().gap(5).pl(40)
-        .child(chip(`P ${grams(m.protein_g)}`, t.ansi4))
-        .child(chip(`C ${grams(m.carbs_g)}`, t.ansi3))
-        .child(chip(`F ${grams(m.fat_g)}`, t.ansi5)))
+        .child(chip(`P ${grams(m.protein_g)}`))
+        .child(chip(`C ${grams(m.carbs_g)}`))
+        .child(chip(`F ${grams(m.fat_g)}`)))
       .when(open, (el) => el
         .child(v_flex().gap(4).pt(4).pl(40).children(m.items.map((i, n) =>
           h_flex().id(`item-${m.id}-${n}`).gap(8).items_start().text_size(11.5)
@@ -259,11 +260,11 @@ export default class Meals extends View {
           .child(div().w(46).flex_none().text_size(11.5).text_color(n === 0 ? t.foreground : t.muted)
             .child(`${WEEKDAYS[weekday(date)]} ${Number(date.slice(8))}`))
           .child(has
-            ? this.bar(t, `w-${date}`, d.totals.kcal, goal || 2500, d.goals?.kcal && d.totals.kcal > d.goals.kcal ? this.overColor(t, d.goals.objective, "kcal") : t.accent, 5)
+            ? this.bar(t, `w-${date}`, d.totals.kcal, goal || 2500, d.goals?.kcal && d.totals.kcal > d.goals.kcal ? this.overColor(t, d.goals.objective, "kcal") : t.muted, 5)
             : n >= 0 && !entry ? div().flex_1().h(5).rounded(3).bg(t.raised) : div().flex_1())
           .child(div().w(44).flex_none().text_right().text_size(11.5).text_color(has ? t.foreground : t.dim)
             .child(has ? num(d.totals.kcal) : n >= 0 && entry ? "–" : ""))
-          .child(div().w(40).flex_none().text_right().text_size(11).text_color(t.ansi4)
+          .child(div().w(40).flex_none().text_right().text_size(11).text_color(t.dim)
             .child(has ? `P ${Math.round(d.totals.protein_g)}` : ""));
       })),
     ];
@@ -286,23 +287,21 @@ export default class Meals extends View {
         .child(div().text_size(11.5).text_color(has ? t.foreground : t.dim).child(has ? num(d.totals.kcal) : n >= 0 && entry ? "–" : ""))
         .child(div().relative().w(28).h(H).rounded(7).bg(n >= 0 && entry ? t.raised : "#00000000").overflow_hidden()
           .when(has, (el) => el.child(div().absolute().bottom(0).left(0).right(0).h(fill).rounded(7)
-            .bg(over ? this.overColor(t, d.goals.objective, "kcal") : t.accent)))
+            .bg(over ? this.overColor(t, d.goals.objective, "kcal") : t.muted)))
           .when(goalAt !== null && n >= 0, (el) => el.child(div().absolute().left(0).right(0).bottom(goalAt).h(1).bg(t.foreground).opacity(0.35))))
         .child(div().text_size(11).text_color(n === 0 ? t.foreground : t.muted).child(`${WEEKDAYS[weekday(date)]} ${Number(date.slice(8))}`))
-        .child(div().text_size(10.5).text_color(t.ansi4).child(has ? `P ${Math.round(d.totals.protein_g)}` : ""));
+        .child(div().text_size(10.5).text_color(t.dim).child(has ? `P ${Math.round(d.totals.protein_g)}` : ""));
     }));
   }
 
   // The summary's shapes, solid and without numbers, for a view with nothing cached yet.
   skeletonSummary(t) {
     const block = (w, h) => div().w(w).h(h).rounded(h / 2).bg(t.raised).flex_none();
-    const disc = () => v_flex().items_center().gap(8).flex_1()
-      .child(div().size(68).rounded(34).bg(t.raised).flex_none())
-      .child(block(40, 9));
-    return v_flex().gap(10).px(14).pt(4).pb(12)
-      .child(h_flex().h(30).items_end().gap(8).child(block(64, 22)).child(block(70, 10)).child(div().flex_1()).child(block(54, 10)))
-      .child(block(0, 8).w_full())
-      .child(h_flex().pt(6).child(disc()).child(disc()).child(disc()));
+    return h_flex().gap(20).px(14).pt(4).pb(12).items_center()
+      .child(div().size(RING_SIZE).rounded(RING_SIZE / 2).bg(t.raised).flex_none())
+      .child(v_flex().flex_1().gap(8)
+        .child(block(150, 10))
+        .child(block(110, 9)).child(block(110, 9)).child(block(110, 9)));
   }
 
   skeletonDay(t) {
@@ -327,6 +326,10 @@ export default class Meals extends View {
   }
 
   render(cx) {
+    return panelFade(this, "meals", this.body(cx), cx);
+  }
+
+  body(cx) {
     const t = theme();
     if (isCollapsed("meals")) return collapsedPanel(this, "meals", "Nutrition", t);
     if (!checking()) this.ensure(cx, this.shown());

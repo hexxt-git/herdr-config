@@ -6,6 +6,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec, checking, settings, shared, setShared } from "herdr";
+import { Entrance, popIn } from "./motion.js";
 
 // Near-black panel with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
@@ -162,6 +163,7 @@ export default class Menu extends View {
     }
     this.at = 0;
     this.git = null;
+    this.entrance = new Entrance(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
     const p = props();
@@ -193,7 +195,7 @@ export default class Menu extends View {
     if (this.gone) return div();
     const t = theme(), l = look(t);
     const list = items(props(), this.git);
-    return v_flex()
+    return popIn(v_flex(), this.entrance, props()?.from)
       .id("menu")
       .track_focus(this.handle)
       .w_full()

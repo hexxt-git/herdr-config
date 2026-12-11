@@ -4,11 +4,12 @@
 // files, so they live here together.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input, Scrollbar } from "gpui-base";
-import { exec, watchFolder, theme, window, props, spaces, shared, setShared, run, notify, checking, nextCommand, openOverlay, closeOverlay } from "herdr";
-import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide } from "./grip.js";
+import { exec, watchFolder, theme, window, settings, props, spaces, shared, setShared, run, notify, checking, nextCommand, openOverlay, closeOverlay } from "herdr";
+import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, panelFade } from "./grip.js";
+import { MS } from "./motion.js";
 import { decorations, groups, byName } from "./git.js";
 import { location, under, baseName, dirName, gitDo, fail, repoStatus, scanDirty, copyText, icon, openFile, shownViewerTab, repaintNewIcons } from "./repo.js";
-import { I, toneColor, iconButton, badge, folderDot, spinner, stop, look } from "./ui.js";
+import { I, toneColor, iconButton, badge, folderDot, spinner, stop, press, look } from "./ui.js";
 import { Changes } from "./scm.js";
 import { Search } from "./search.js";
 import { Prs } from "./prs.js";
@@ -698,10 +699,23 @@ class Panel {
   header(t, wide = false) {
     const total = this.git?.total ?? 0;
     const shown = wide ? this.sideMode() : this.mode;
+    // The selected mode's pill slides between the tabs; until the tabs are measured it sits in its tab.
+    const modes = MODES.filter(([m]) => !wide || m !== "files");
+    this.tabWidths ??= {};
+    const at = modes.findIndex(([m]) => m === shown);
+    const before = modes.slice(0, at).map(([m]) => this.tabWidths[m]);
+    const measured = at >= 0 && this.tabWidths[shown] !== undefined && before.every(w => w !== undefined);
+    const pill = measured && div().id(`mode-pill-${wide ? "wide" : "narrow"}`).absolute().top(2).h(24).rounded(6).bg(t.selected)
+      .left(8 + before.reduce((sum, w) => sum + w + 1, 0)).w(this.tabWidths[shown])
+      .transition("left", { duration: MS.slide, easing: "ease-out" }).transition("width", { duration: MS.slide, easing: "ease-out" });
     const tab = (mode, label) => {
       const on = shown === mode;
       return h_flex().id(`mode-${mode}`).h(24).px(7).gap(5).items_center().rounded(6).cursor_pointer()
-        .text_color(on ? t.foreground : t.muted).when(on, el => el.font_medium().bg(t.selected))
+        .on_size_change((size, cx) => {
+          const w = size.width / settings().zoom;
+          if (this.tabWidths[mode] !== w) { this.tabWidths[mode] = w; cx.notify(); }
+        })
+        .text_color(on ? t.foreground : t.muted).when(on, el => el.font_medium()).when(on && !measured, el => el.bg(t.selected))
         .hover(s => s.text_color(t.foreground))
         .accessibility_label(on ? `${label}, shown` : label)
         .on_mouse_down("left", stop)
@@ -711,8 +725,9 @@ class Panel {
         .when(mode === "prs" && this.prs.count > 0, el => el.child(div().text_size(10.5).text_color(on ? t.muted : t.dim).child(String(this.prs.count))));
     };
     // Wide: the tabs head the right column, with that mode's buttons beside them.
-    if (wide) return h_flex().h(34).flex_none().pl(8).pr(8).gap(1).items_center().text_size(12.5)
-      .children(MODES.filter(([m]) => m !== "files").map(([m, label]) => tab(m, label)))
+    if (wide) return h_flex().relative().h(34).flex_none().pl(8).pr(8).gap(1).items_center().text_size(12.5)
+      .when(Boolean(pill), el => el.child(pill.top(5)))
+      .children(modes.map(([m, label]) => tab(m, label)))
       .child(div().flex_1())
       .child(h_flex().gap(0).items_center().children(this.modeActions(t, shown)));
     const actions = this.modeActions(t, this.mode);
@@ -721,8 +736,9 @@ class Panel {
         .child(panelTitle("files", "File system", t))
         .child(div().flex_1())
         .child(h_flex().gap(0).items_center().children(actions)))
-      .child(h_flex().h(28).flex_none().px(8).gap(1).items_center().text_size(12.5)
-        .children(MODES.map(([m, label]) => tab(m, label))));
+      .child(h_flex().relative().h(28).flex_none().px(8).gap(1).items_center().text_size(12.5)
+        .when(Boolean(pill), el => el.child(pill))
+        .children(modes.map(([m, label]) => tab(m, label))));
   }
 
   // The branch, its sync state and the folder: one quiet line under the header.
@@ -750,13 +766,15 @@ class Panel {
     return row
       .child(h_flex().id("files-branch").min_w(0).h(20).px(5).ml(-5).gap(5).items_center().rounded(5).cursor_pointer().text_color(t.muted)
         .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Switch branch")
+        .on_mouse_down("left", press)
         .on_click(() => openBranches({ root: this.repo.root, on: this.repo.on }))
         .child(svg(I("git-branch")).size(12).flex_none())
         .child(div().min_w(0).truncate().child(name)))
       .when(Boolean(this.operation), el => el.child(h_flex().id("files-op").h(20).px(6).items_center().rounded(5).cursor_pointer()
         .text_color(t.ansi3).bg(`${t.ansi3.slice(0, 7)}18`).hover(s => s.bg(`${t.ansi3.slice(0, 7)}2a`))
         .tooltip(`A ${this.operation} is in progress. Click to continue or abort`)
-        .on_click(() => { openMenu({ kind: "scm", panel: this.id, root: this.root, on: this.on ?? null,
+        .on_mouse_down("left", press)
+        .on_click(() => { openMenu({ kind: "scm", fromButton: true, panel: this.id, root: this.root, on: this.on ?? null,
           target: { operation: this.operation, conflicts: this.git?.groups.merge.length ?? 0, upstream: Boolean(b.upstream), hasHead: true,
             staged: this.git?.groups.staged.length ?? 0, changes: this.git?.groups.changes.length ?? 0 } }); })
         .child({ merge: "Merging", rebase: "Rebasing", "cherry-pick": "Cherry-picking", revert: "Reverting" }[this.operation])))
@@ -783,6 +801,10 @@ class Panel {
   }
 
   render(cx) {
+    return panelFade(this, "files", this.body(cx), cx);
+  }
+
+  body(cx) {
     if (key(this) !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
     this.takeRequests(cx);

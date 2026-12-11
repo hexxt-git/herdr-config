@@ -13,7 +13,8 @@ const look = t => settings().dark
   : { panel: t.popover, line: t.border, tile: t.hover, chip: t.selected, title: t.foreground, text: t.foreground, body: t.muted, hint: t.dim, back: [t.popover, t.raised, t.surface] };
 
 const W = 560, H = 66;
-const STAY = 40000;
+// The longest any notification stays; a shorter `timeout` is kept.
+const STAY = 15000;
 const STATUS = { success: "done", warning: "blocked", error: "blocked", info: "muted" };
 
 // Herdr's own agent notifications carry no icon: find the program from the click action's target, else by the
@@ -123,7 +124,7 @@ export default class Toast extends View {
     const d = DEPTH[Math.min(depth, 2)], l = look(theme());
     const entered = this.entered.has(n.id);
     if (!entered) cx.timer.after(40, (cx) => { this.entered.add(n.id); cx.notify(); });
-    if (!leaving && !this.timers.has(n.id)) this.schedule(cx, n.id, Math.max(STAY, n.timeout ?? 0) - 400);
+    if (!leaving && !this.timers.has(n.id)) this.schedule(cx, n.id, Math.min(STAY, n.timeout || STAY) - 400);
     const hidden = this.phase !== "shown" || !entered || leaving;
     const face = depth === 0
       ? banner(n, theme(), count)

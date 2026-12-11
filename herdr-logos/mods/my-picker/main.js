@@ -8,6 +8,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, openOverlay, shared, setShared } from "herdr";
+import { Entrance, popIn } from "./motion.js";
 
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
@@ -88,6 +89,7 @@ export default class Picker extends View {
     this.scroll = 0;
     this.showEarlier = false;
     this.machines = [];
+    this.entrance = new Entrance(cx);
     this.handle = cx.focus_handle();
     cx.spawn(async (cx) => {
       try {
@@ -208,7 +210,7 @@ export default class Picker extends View {
         .when(Boolean(who), (el) => el.child(div().flex_none().text_size(11).text_color(l.hint).child(who + (r.team ? `  +${r.team}` : ""))));
     };
 
-    const card = v_flex().id("picker-card").w(620).max_h(480).flex_none().p(6).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg()
+    const card = popIn(v_flex(), this.entrance).id("picker-card").w(620).max_h(480).flex_none().p(6).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg()
       .text_size(13)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(h_flex().h(36).flex_none().px(10).gap(9).items_center().rounded(9).bg(l.field)

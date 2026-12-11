@@ -3,6 +3,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
+import { Entrance, riseIn } from "./motion.js";
 import { run, props, openOverlay, closeOverlay, checking, setShared, theme, settings } from "herdr";
 
 const SCRIM = { mod: "my-scrim", kind: "window", frame: "none", width: 8000, height: 8000, at: { x: 0, y: 0 } };
@@ -19,6 +20,7 @@ function mark(g, t) {
 
 export default class MyConfirm extends View {
   init(_props, cx) {
+    this.entrance = new Entrance(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
     if (!checking()) {
@@ -47,7 +49,7 @@ export default class MyConfirm extends View {
     const button = (id, label, bg, fg, onClick, hint) =>
       div().id(id).px(14).py(6).rounded(10).bg(bg).text_size(12.5).font_medium().text_color(fg)
         .cursor_pointer().hover((s) => s.opacity(0.85)).accessibility_label(`${label} (${hint})`).on_click(onClick).child(label);
-    return v_flex().id("my-confirm").track_focus(this.handle)
+    return riseIn(v_flex(), this.entrance).id("my-confirm").track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "enter") this.yes();
         else if (e.key === "escape") closeOverlay(props().overlay);

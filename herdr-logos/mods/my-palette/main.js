@@ -10,6 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
+import { Entrance, popIn } from "./motion.js";
 import { appHome, commands, layouts, keys, run, theme, themes, settings, props, closeOverlay, openOverlay, shared, spaces, window as win } from "herdr";
 
 // Page Up/Down moves this many rows.
@@ -303,6 +304,7 @@ export default class Palette extends View {
     cx.timer.after(600, () => this.input.focus());
     this.at = 0;
     this.recent = JSON.parse(localStorage.getItem("recent") ?? "[]");
+    this.entrance = new Entrance(cx);
     this.handle = cx.focus_handle();
     this.mods = [];
     cx.spawn(async (cx) => {
@@ -403,7 +405,7 @@ export default class Palette extends View {
         .when(Boolean(this.query), (el) => el.child(div().flex_none().text_size(11).text_color(l.hint).child(r.e.group)))
         .when(Boolean(k), (el) => el.child(div().flex_none().px(5).h(18).flex().items_center().rounded(5).bg(l.field).text_size(11).text_color(l.icon).child(formatShortcut(k, mac)))));
     });
-    const card = v_flex().id("palette-card").w(620).max_h(480).flex_none().p(6).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg()
+    const card = popIn(v_flex(), this.entrance).id("palette-card").w(620).max_h(480).flex_none().p(6).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg()
       .text_size(13)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(h_flex().h(36).flex_none().px(10).gap(9).items_center().rounded(9).bg(l.field)

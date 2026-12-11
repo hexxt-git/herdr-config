@@ -18,6 +18,10 @@ export function toneColor(t, tone) {
 
 const stop = (_e, cx) => cx.stop_propagation();
 
+// The last button pressed in this mod: a menu it opens drops from it (menu.js).
+export const pressed = { bounds: null };
+export const press = (e, cx) => { cx.stop_propagation(); pressed.bounds = e.bounds ?? null; };
+
 // A quiet square icon button: dim until hovered.
 export function iconButton(t, id, icon, label, action, { size = 22, iconSize = 14, on = false, disabled = false } = {}) {
   return div().id(id).size(size).flex_none().flex().items_center().justify_center().rounded(6)
@@ -26,7 +30,7 @@ export function iconButton(t, id, icon, label, action, { size = 22, iconSize = 1
     .when(!disabled, el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)).on_click((e, cx) => { cx.stop_propagation(); action(cx, e); }))
     .when(disabled, el => el.opacity(0.5))
     .tooltip(label).accessibility_label(label)
-    .on_mouse_down("left", stop)
+    .on_mouse_down("left", press)
     .child(svg(icon).size(iconSize));
 }
 

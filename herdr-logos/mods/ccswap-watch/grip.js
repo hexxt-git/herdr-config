@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { shared, setShared, settings } from "herdr";
+import { layout, shared, setShared, settings } from "herdr";
+import { Entrance, fadeIn } from "./motion.js";
 
 // A drag grip drawn over the top centre of a side panel: dots that appear when the pointer is near. Press it and
 // release over another panel to swap their places; the tab row takes the request from shared "panel.swap".
@@ -89,6 +90,16 @@ export function panelTitle(id, name, t) {
     .on_click((_e, cx) => { toggleCollapsed(id); cx.notify(); })
     .child(name)
     .child(svg(`mods/files-grip/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim));
+}
+
+const blockHidden = (node, id) => node?.id === id ? Boolean(node.hidden)
+  : (node?.children ?? []).reduce((found, child) => found ?? blockHidden(child, id), undefined);
+
+// The panel's block snaps open, shut or folded; what the panel draws fades in after each change.
+export function panelFade(host, id, content, cx) {
+  host.fade ??= new Entrance();
+  host.fade.watch(`${blockHidden(layout(), `p-${id}`)}|${isCollapsed(id)}`, cx);
+  return fadeIn(div().id(`panel-fade-${id}`).size_full().child(content), host.fade);
 }
 
 // A folded panel: its title on one line, still draggable by the grip.

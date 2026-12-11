@@ -2,6 +2,7 @@ import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, nextCommand, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
 import { SkyLayer } from "./sky-layer.js";
+import { Entrance, popIn, below } from "./motion.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -68,7 +69,7 @@ export default class Tabs extends View {
     this.sent = {};
     // Opened as the popup listing tabs scrolled out of view.
     if (props()?.hidden) {
-      this.menu = { ids: props().hidden, at: 0, focus: cx.focus_handle(), scroll: ScrollHandle.new() };
+      this.menu = { ids: props().hidden, at: 0, focus: cx.focus_handle(), scroll: ScrollHandle.new(), entrance: new Entrance(cx) };
       this.menu.focus.focus();
       return;
     }
@@ -334,7 +335,7 @@ export default class Tabs extends View {
     const l = settings().dark
       ? { panel: "#050505", line: "#ffffff12", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5" }
       : { panel: t.popover, line: t.border, selected: t.selected, hover: t.hover, text: t.foreground };
-    return v_flex().id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg().text_size(12.8)
+    return popIn(v_flex(), this.menu.entrance).id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg().text_size(12.8)
       .when(tabs.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll))
       .on_key_down((e, cx) => {
         if (e.key === "escape") close();
@@ -442,9 +443,11 @@ export default class Tabs extends View {
     const narrowTab = tabWidth < 145;
 
     const stop = (_e, cx) => cx.stop_propagation();
+    // Popups open from the control that was pressed: its bounds, kept from the press for the click.
+    const press = (e, cx) => { cx.stop_propagation(); this.anchor = e.bounds; };
     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
       .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
+      .accessibility_label(label).tooltip(label).on_mouse_down("left", press).on_click(action).child(icon);
     // A full-screen program that paints its own background (black, say) fills the sheet under the
     // active tab: the tab takes that color too, so it still reads as part of the sheet.
     const onSheet = allPanes.filter(p => p.tab === selected);
@@ -527,8 +530,8 @@ export default class Tabs extends View {
       .child(h_flex().id(`more-${side}`).h(26).px(6).items_center().rounded(7).text_size(11.5)
         .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
         .accessibility_label(`${hidden.length} more tabs`).tooltip(`${hidden.length} more`)
-        .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "logo-tabs", kind: "popup", frame: "none", width: 220,
-          height: Math.min(310, hidden.length * 31 + 10), props: { hidden } }))
+        .on_mouse_down("left", press).on_click(() => openOverlay({ mod: "logo-tabs", kind: "popup", frame: "none", width: 220,
+          height: Math.min(310, hidden.length * 31 + 10), at: below(this.anchor, 220, side === "right" ? "end" : "start"), props: { hidden } }))
         .gap(3)
         .when(side === "left", el => el.child(svg("mods/workspace-chrome/chevron-left.svg").size(11)))
         .child(String(hidden.length))
@@ -576,7 +579,7 @@ export default class Tabs extends View {
         .when(hiddenRight.length > 0, el => el.child(fade("right"))))
       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "my-new-menu", kind: "popup", frame: "none", width: 250, height: 512 }))))
+        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "my-new-menu", kind: "popup", frame: "none", width: 250, height: 512, at: below(this.anchor, 250) }))))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(2)
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "File system","mods/files/file.svg")))

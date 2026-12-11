@@ -5,11 +5,13 @@ import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, checking } from "herdr";
 import { parseBranches, shortTime } from "./git.js";
 import { git, gitDo } from "./repo.js";
-import { I, look, spinner } from "./ui.js";
+import { I, look, spinner, pressed } from "./ui.js";
+import { Entrance, popIn, riseIn, below } from "./motion.js";
 
-// From a click it opens at the pointer; from a key (`centered`), in the middle of the window.
+// From a click it drops from the branch name; from a key (`centered`), in the middle of the window.
 export function openBranches({ root, on, centered = false }) {
-  openOverlay({ mod: "files-grip", kind: centered ? "dialog" : "popup", frame: "none", width: 380, height: 440, props: { kind: "branches", root, on } });
+  const at = centered ? undefined : below(pressed.bounds, 380);
+  openOverlay({ mod: "files-grip", kind: centered ? "dialog" : "popup", frame: "none", width: 380, height: 440, ...(at ? { at } : {}), props: { kind: "branches", root, on, centered } });
 }
 
 const FORMAT = "%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(HEAD)%1f%(committerdate:unix)%1f%(contents:subject)";
@@ -22,6 +24,7 @@ export class BranchPicker {
     this.input.focus();
     cx.timer.after(60, () => this.input.focus());
     this.scroll = ScrollHandle.new();
+    this.entrance = new Entrance(cx);
     this.at = 0;
     this.branches = null;
     const { root, on } = props() ?? {};
@@ -93,7 +96,7 @@ export class BranchPicker {
         .when(!b.create && !b.track, el => el.child(div().flex_none().text_size(11).text_color(l.hint).child(b.current ? "current" : shortTime(b.date)))));
     });
     // The card hugs its rows; the rest of the overlay is see-through and closes it like a click outside.
-    const card = v_flex().id("branches-card").w_full().max_h_full().p(5).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).text_size(12.8)
+    const card = (props()?.centered ? riseIn : popIn)(v_flex(), this.entrance).id("branches-card").w_full().max_h_full().p(5).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).text_size(12.8)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
     return div().id("branches").size_full().on_mouse_down("left", () => closeOverlay(props().overlay)).child(card
       .on_key_down((e, cx) => {

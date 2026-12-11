@@ -7,6 +7,7 @@ import { props, closeOverlay, openOverlay, theme, exec, shared, setShared, check
 import { fuzzy, splitLine } from "./git.js";
 import { location, under, baseName, icon, openFile, shownViewerTab, repaintNewIcons } from "./repo.js";
 import { look, spinner, I } from "./ui.js";
+import { Entrance, popIn } from "./motion.js";
 
 const SHOWN = 60, MAX_FILES = 60000;
 
@@ -29,6 +30,7 @@ export class QuickOpen {
     this.input.focus();
     cx.timer.after(60, () => this.input.focus());
     this.scroll = ScrollHandle.new();
+    this.entrance = new Entrance(cx);
     this.at = 0;
     this.files = null;
     const here = location();
@@ -134,7 +136,7 @@ export class QuickOpen {
     });
     const empty = this.files === null ? "Listing files…" : this.error ? this.error
       : !items.length ? (this.input.value().trim() ? "No matching files" : "Type to search files") : null;
-    const card = v_flex().id("quick-card").w(620).max_h(460).flex_none().p(6).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg()
+    const card = popIn(v_flex(), this.entrance).id("quick-card").w(620).max_h(460).flex_none().p(6).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg()
       .text_size(13)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(h_flex().h(36).flex_none().px(10).gap(9).items_center().rounded(9).bg(l.hover)

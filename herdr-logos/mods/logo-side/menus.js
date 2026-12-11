@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { closeOverlay, exec, keys, machines, openOverlay, panes, props, run, setShared, shared, spaces, window, settings } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
+import { Entrance, popIn } from "./motion.js";
 
 // Near-black panel with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
@@ -63,6 +64,7 @@ export class SidebarMenu {
     this.options = options;
     this.at = 0;
     this.colors = false;
+    this.entrance = new Entrance(cx);
     this.focus = cx.focus_handle();
     this.focus.focus();
     if (options.menu !== "space") {
@@ -172,7 +174,8 @@ export class SidebarMenu {
     const menu = this.options.menu === "space" ? this.spaceItems() : this.options.menu === "sort" ? this.sortItems() : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
     const l = look(t);
-    return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg().text_size(12.8)
+    const from = this.options.from;
+    const card = popIn(v_flex(), this.entrance, from).id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg().text_size(12.8)
       .when(Boolean(this.scroll) && menu.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll))
       .on_key_down((e, cx) => {
         if (e.key === "escape") {
@@ -218,6 +221,8 @@ export class SidebarMenu {
             .child(h_flex().size(16).items_center().justify_center().rounded(4).bg(markFill(t, token))
               .when(token === selected, el => el.child(icon("check", 11).text_color(t.chrome))))))];
       }));
+    // Opening upward, the card sits on the popup's bottom edge, next to the button.
+    return from === "bottom" ? v_flex().size_full().justify_end().child(card) : card;
   }
 }
 

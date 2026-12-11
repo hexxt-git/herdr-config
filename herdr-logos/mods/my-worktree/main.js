@@ -3,6 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
+import { Entrance, riseIn } from "./motion.js";
 import { run, props, closeOverlay, openOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile, settings } from "herdr";
 
 // The near-black card of the personal menus and dialogs in dark appearances; light ones keep the theme.
@@ -150,6 +151,7 @@ export default class Worktree extends View {
       this.gone = true;
       return;
     }
+    this.entrance = new Entrance(cx);
     this.on = this.space()?.machine;
     this.userHome = this.on ? null : home();
     this.opening = props()?.action === "open";
@@ -335,7 +337,7 @@ export default class Worktree extends View {
         .child(div().truncate().text_size(11.5).text_color(t.dim).child(tilde(c.path, this.userHome ?? "")));
     };
     const count = rows.length === all.length ? `${all.length} checkouts` : `${rows.length}/${all.length} checkouts`;
-    return v_flex()
+    return riseIn(v_flex(), this.entrance)
       .id("worktree")
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
@@ -389,7 +391,7 @@ export default class Worktree extends View {
               : `Closes the space and deletes ${tilde(r.top, this.userHome)}. The branch stays.`
             : `A new space on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. A branch that exists is checked out; a new one starts from here.`;
     const blocked = !r || (remove && !r.linked);
-    return v_flex()
+    return riseIn(v_flex(), this.entrance)
       .id("worktree")
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))

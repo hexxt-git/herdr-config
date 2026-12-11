@@ -3,7 +3,8 @@
 
 import { v_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, openOverlay, setShared, theme, checking } from "herdr";
-import { I, look, menuRow, menuDivider } from "./ui.js";
+import { I, look, menuRow, menuDivider, pressed } from "./ui.js";
+import { Entrance, popIn, below } from "./motion.js";
 
 const ROW = 30, DIVIDER = 9;
 
@@ -99,12 +100,15 @@ function rows(spec) {
 export function openMenu(spec) {
   const list = rows(spec);
   const height = 12 + list.reduce((h, it) => h + (it === "-" ? DIVIDER : ROW), 0);
-  openOverlay({ mod: "files-grip", kind: "popup", frame: "none", width: 232, height: Math.min(height, 560), ...(spec.at ? { at: spec.at } : {}), props: { kind: "menu", spec } });
+  // A button's menu drops from under it, right edges aligned; a right-click's opens at the pointer.
+  const at = spec.at ?? (spec.fromButton ? below(pressed.bounds, 232, "end") : undefined);
+  openOverlay({ mod: "files-grip", kind: "popup", frame: "none", width: 232, height: Math.min(height, 560), ...(at ? { at } : {}), props: { kind: "menu", spec } });
 }
 
 export class ContextMenu {
   constructor(cx) {
     this.at = -1;
+    this.entrance = new Entrance(cx);
     this.focus = cx.focus_handle();
     this.focus.focus();
     this.scroll = ScrollHandle.new();
@@ -123,7 +127,7 @@ export class ContextMenu {
     const spec = props()?.spec ?? { kind: "tree", target: {} };
     const list = rows(spec);
     const live = list.map((it, i) => [it, i]).filter(([it]) => it !== "-" && !off(it));
-    return v_flex().id("files-menu").track_focus(this.focus).size_full().p(5).rounded(14).bg(l.panel).border_1().border_color(l.line)
+    return popIn(v_flex(), this.entrance).id("files-menu").track_focus(this.focus).size_full().p(5).rounded(14).bg(l.panel).border_1().border_color(l.line)
       .text_size(12.8).overflow_y_scrollbar().track_scroll(this.scroll)
       .on_key_down((e, cx) => {
         const pos = live.findIndex(([, i]) => i === this.at);

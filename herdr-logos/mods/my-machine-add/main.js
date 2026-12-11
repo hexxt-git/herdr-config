@@ -8,6 +8,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
+import { Entrance, riseIn } from "./motion.js";
 import { hc, exec, home, readTextFile, theme, props, closeOverlay, openOverlay, settings } from "herdr";
 
 // The near-black card of the personal menus and dialogs in dark appearances; light ones keep the theme.
@@ -74,6 +75,7 @@ export default class MachineAdd extends View {
       this.gone = true;
       return;
     }
+    this.entrance = new Entrance(cx);
     this.hosts = null;
     this.added = [];
     this.state = {}; // target -> "adding" | error text
@@ -310,7 +312,7 @@ export default class MachineAdd extends View {
     if (this.gone) return div();
     const t = skin(theme());
     const hosts = this.hosts ?? [];
-    return v_flex()
+    return riseIn(v_flex(), this.entrance)
       .id("machine-add")
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))

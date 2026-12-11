@@ -328,7 +328,7 @@
                           "mod": "logo-pane"
                         },
                         "height": 32,
-                        "program_background": true
+                        "program_background": false
                       },
                       "background": "background",
                       "border": {

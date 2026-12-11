@@ -3,6 +3,7 @@
 // with `name` set to the text. Enter saves, Esc cancels.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { Entrance, riseIn } from "./motion.js";
 import { run, props, closeOverlay, theme, settings } from "herdr";
 
 const look = t => settings().dark
@@ -11,6 +12,7 @@ const look = t => settings().dark
 
 export default class MyPrompt extends View {
   init(_props, cx) {
+    this.entrance = new Entrance(cx);
     const value = props()?.value ?? "";
     this.input = InputState.new({ value });
     if (value) this.input.set_selected_range({ start: 0, end: value.length });
@@ -34,7 +36,7 @@ export default class MyPrompt extends View {
     const button = (id, text, primary, action) => div().id(id).px(14).py(6).rounded(10).bg(primary ? l.solid : l.chip)
       .text_size(12.5).font_medium().text_color(primary ? l.solidText : l.text).cursor_pointer().hover(s => s.opacity(0.85))
       .on_click(action).child(text);
-    return v_flex().id("my-prompt").size_full().min_h(0).p(16).gap(12).rounded(20).bg(l.panel).border_1().border_color(l.line)
+    return riseIn(v_flex(), this.entrance).id("my-prompt").size_full().min_h(0).p(16).gap(12).rounded(20).bg(l.panel).border_1().border_color(l.line)
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); } })
       .child(div().font_semibold().text_size(15).text_color(l.title).child(p.title ?? "Rename"))
       .child(h_flex().h(36).px(11).items_center().rounded(9).bg(this.focused ? l.fieldOn : l.field)
