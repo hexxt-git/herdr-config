@@ -57,17 +57,21 @@ export function sun(date, lat, lon) {
 
 // ---- the weather ----
 
+// WWO codes, as wttr.in reports them. 176, 179, 182, 185 and 200 are "patchy ... nearby": somewhere
+// around, not here, so they count as cloudy.
 const CODES = {
   partly: [116],
-  cloudy: [119, 122],
+  cloudy: [119, 122, 176, 179, 182, 185, 200],
   fog: [143, 248, 260],
-  rain: [176, 185, 263, 266, 281, 284, 293, 296, 299, 302, 305, 308, 311, 314, 353, 356, 359],
-  storm: [200, 386, 389, 392, 395],
-  snow: [179, 182, 227, 230, 317, 320, 323, 326, 329, 332, 335, 338, 350, 362, 365, 368, 371, 374, 377],
+  rain: [263, 266, 281, 284, 293, 296, 299, 302, 305, 308, 311, 314, 353, 356, 359],
+  storm: [386, 389, 392, 395],
+  snow: [227, 230, 317, 320, 323, 326, 329, 332, 335, 338, 350, 362, 365, 368, 371, 374, 377],
 };
-export function weatherOf(code) {
-  for (const [name, list] of Object.entries(CODES)) if (list.includes(Number(code))) return name;
-  return "clear";
+// Rain, snow or a storm only with some actual precipitation; a trace (under 0.2 mm) reads as cloudy.
+export function weatherOf(code, precipMM = null) {
+  const name = Object.entries(CODES).find(([, list]) => list.includes(Number(code)))?.[0] ?? "clear";
+  const wet = name === "rain" || name === "snow" || name === "storm";
+  return wet && precipMM !== null && Number(precipMM) < 0.2 ? "cloudy" : name;
 }
 
 // wttr.in finds the place from the request's address: no location is sent.
@@ -77,7 +81,7 @@ async function fetchWeather() {
   const body = await r.json();
   const area = body?.nearest_area?.[0];
   return {
-    weather: weatherOf(body?.current_condition?.[0]?.weatherCode),
+    weather: weatherOf(body?.current_condition?.[0]?.weatherCode, body?.current_condition?.[0]?.precipMM ?? null),
     lat: Number(area?.latitude), lon: Number(area?.longitude),
     at: Date.now(),
   };
@@ -97,7 +101,7 @@ export const TOUR = [
 
 export class SkyPainter {
   constructor(cx) {
-    try { this.fix = JSON.parse(localStorage.getItem("sky.fix") ?? "null"); } catch { this.fix = null; }
+    try { this.fix = JSON.parse(localStorage.getItem("sky.fix2") ?? "null"); } catch { this.fix = null; }
     this.width = 0;
     this.painting = false;
     // Per load: pictures are cached by path, so a reload (sky.js changed) must write new names.
@@ -111,7 +115,7 @@ export class SkyPainter {
     if (this.fix && Date.now() - this.fix.at < WEATHER_EVERY) return;
     try {
       this.fix = await fetchWeather();
-      localStorage.setItem("sky.fix", JSON.stringify(this.fix));
+      localStorage.setItem("sky.fix2", JSON.stringify(this.fix));
     } catch {
       if (this.fix) this.fix.at = Date.now() - WEATHER_EVERY / 2; // try again in ten minutes
     }
