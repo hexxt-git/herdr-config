@@ -13,7 +13,7 @@ import { v_flex, h_flex, Editor, EditorState, TextView, TextareaState, Textarea,
 import { exec, settings, theme, home, notify } from "herdr";
 import { exists } from "fs/promises";
 import { TextKind } from "./text.js";
-import { sep, message, look, menuPanel, menuRow, menuLabel, menuDivider, cacheFor, extOf, pref, setPref } from "./util.js";
+import { sep, message, look, menuPanel, menuRow, cacheFor, extOf, pref, setPref } from "./util.js";
 import { languageFor } from "./lang.js";
 import { Entrance, popIn } from "./motion.js";
 import { parse, serialize, block, LIST, TEXTUAL, numberOf } from "./mdblocks.js";
@@ -31,12 +31,6 @@ const TYPES = [
   { type: "quote", label: "Quote", hint: ">", icon: I("quote"), words: "quote blockquote citation" },
   { type: "code", label: "Code", hint: "```", icon: I("code"), words: "code snippet fence" },
   { type: "divider", label: "Divider", hint: "---", icon: I("minus"), words: "divider rule line hr separator" },
-];
-const ACTIONS = [
-  { action: "duplicate", label: "Duplicate", icon: I("copy") },
-  { action: "up", label: "Move up", icon: I("arrow-up") },
-  { action: "down", label: "Move down", icon: I("arrow-down") },
-  { action: "delete", label: "Delete", icon: I("trash"), danger: true },
 ];
 const SHORTCUTS = [
   [/^#\s/, { type: "h", level: 1 }], [/^##\s/, { type: "h", level: 2 }], [/^###\s/, { type: "h", level: 3 }],
@@ -566,7 +560,6 @@ export class MarkdownKind extends TextKind {
 
   menuItems() {
     if (!this.menu) return [];
-    if (this.menu.kind === "block") return [...TYPES.map(x => ({ ...x, group: "Turn into" })), ...ACTIONS.map(x => ({ ...x, group: "Actions" }))];
     const q = this.menu.query;
     return TYPES.filter(x => !q || `${x.label} ${x.words}`.toLowerCase().includes(q));
   }
@@ -581,7 +574,6 @@ export class MarkdownKind extends TextKind {
     const kind = this.menu?.kind;
     this.menu = null;
     if (!b || !item) { cx.notify(); return; }
-    if (item.action) return this.act(b, item.action, cx);
     const text = kind === "slash" ? "" : b.text;
     this.convert(b, { type: item.type, level: item.level, checked: item.type === "todo" ? false : undefined }, cx, text, kind === "slash" ? 0 : "end");
   }
@@ -717,14 +709,8 @@ export class MarkdownKind extends TextKind {
 
   menuView(t) {
     const items = this.menuItems();
-    let group = null;
     const rows = [];
     items.forEach((x, i) => {
-      if (x.group && x.group !== group) {
-        if (group) rows.push(menuDivider(t));
-        group = x.group;
-        if (group !== "Actions") rows.push(menuLabel(t, group));
-      }
       rows.push(menuRow(t, { id: `menu-${i}`, icon: x.icon, label: x.label, hint: x.hint, danger: x.danger, selected: i === this.menu.index,
         onClick: cx => { this.menu.index = i; this.pickMenu(cx); } }));
     });
@@ -735,7 +721,7 @@ export class MarkdownKind extends TextKind {
 
   // A multi-line field keeps the arrow keys, so while a menu is open something else holds the
   // keyboard: for "/" a single-line input drawn in the block's place (it lets arrows, Enter and
-  // Escape through to the view), for the block menu the view itself.
+  // Escape through to the view).
   openMenu(menu) {
     this.endQuery();
     this.menu = menu;
