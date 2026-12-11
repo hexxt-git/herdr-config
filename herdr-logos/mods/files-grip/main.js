@@ -5,7 +5,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input, Scrollbar } from "gpui-base";
 import { exec, watchFolder, theme, window, props, spaces, shared, setShared, run, notify, checking, nextCommand, openOverlay, closeOverlay } from "herdr";
-import { panelGrip } from "./grip.js";
+import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide } from "./grip.js";
 import { decorations, groups, byName } from "./git.js";
 import { location, under, baseName, dirName, gitDo, fail, repoStatus, scanDirty, copyText, icon, openFile, shownViewerTab, repaintNewIcons } from "./repo.js";
 import { I, toneColor, iconButton, badge, folderDot, spinner, stop, look } from "./ui.js";
@@ -664,10 +664,30 @@ class Panel {
     return { staged: Boolean(staged), unstaged: Boolean(change), untracked: Boolean(change?.untracked), merge: Boolean(merge) };
   }
 
-  header(t) {
+  // Wide, the explorer is always on the left and the tabs pick the right side: Files there means Changes.
+  sideMode() {
+    return this.mode === "files" ? "changes" : this.mode;
+  }
+
+  modeActions(t, mode) {
+    return mode === "files" ? [
+      iconButton(t, "files-new-file", I("file-plus"), "New file", cx => this.act("new-file", { root: true }, cx)),
+      iconButton(t, "files-new-folder", I("folder-plus"), "New folder", cx => this.act("new-folder", { root: true }, cx)),
+      iconButton(t, "files-ignored", I(this.hideIgnored ? "eye-off" : "eye"), this.hideIgnored ? "Show ignored files" : "Hide ignored files", cx => { this.act("toggle-ignored", {}, cx); cx.notify(); }),
+      iconButton(t, "files-collapse", I("list-collapse"), "Collapse folders", cx => this.collapseAll(cx)),
+    ] : mode === "changes" ? this.changes.headerActions(t) : mode === "prs" ? this.prs.headerActions(t) : this.search.headerActions(t);
+  }
+
+  modeBody(t, mode, cx) {
+    return mode === "files" ? this.tree(t) : mode === "changes" ? this.changes.render(t, cx)
+      : mode === "prs" ? this.prs.render(t, cx) : this.search.render(t, cx);
+  }
+
+  header(t, wide = false) {
     const total = this.git?.total ?? 0;
+    const shown = wide ? this.sideMode() : this.mode;
     const tab = (mode, label) => {
-      const on = this.mode === mode;
+      const on = shown === mode;
       return h_flex().id(`mode-${mode}`).h(24).px(7).gap(5).items_center().rounded(6).cursor_pointer()
         .text_color(on ? t.foreground : t.muted).when(on, el => el.font_medium().bg(t.selected))
         .hover(s => s.text_color(t.foreground))
@@ -678,16 +698,19 @@ class Panel {
         .when(mode === "changes" && total > 0, el => el.child(div().text_size(10.5).text_color(on ? t.muted : t.dim).child(String(total))))
         .when(mode === "prs" && this.prs.count > 0, el => el.child(div().text_size(10.5).text_color(on ? t.muted : t.dim).child(String(this.prs.count))));
     };
-    const actions = this.mode === "files" ? [
-      iconButton(t, "files-new-file", I("file-plus"), "New file", cx => this.act("new-file", { root: true }, cx)),
-      iconButton(t, "files-new-folder", I("folder-plus"), "New folder", cx => this.act("new-folder", { root: true }, cx)),
-      iconButton(t, "files-ignored", I(this.hideIgnored ? "eye-off" : "eye"), this.hideIgnored ? "Show ignored files" : "Hide ignored files", cx => { this.act("toggle-ignored", {}, cx); cx.notify(); }),
-      iconButton(t, "files-collapse", I("list-collapse"), "Collapse folders", cx => this.collapseAll(cx)),
-    ] : this.mode === "changes" ? this.changes.headerActions(t) : this.mode === "prs" ? this.prs.headerActions(t) : this.search.headerActions(t);
-    return h_flex().h(34).flex_none().pl(8).pr(8).gap(1).items_center().text_size(12.5)
-      .children(MODES.map(([m, label]) => tab(m, label)))
+    // Wide: the tabs head the right column, with that mode's buttons beside them.
+    if (wide) return h_flex().h(34).flex_none().pl(8).pr(8).gap(1).items_center().text_size(12.5)
+      .children(MODES.filter(([m]) => m !== "files").map(([m, label]) => tab(m, label)))
       .child(div().flex_1())
-      .child(h_flex().gap(0).items_center().children(actions));
+      .child(h_flex().gap(0).items_center().children(this.modeActions(t, shown)));
+    const actions = this.modeActions(t, this.mode);
+    return v_flex().flex_none()
+      .child(h_flex().h(34).flex_none().pl(14).pr(8).items_center()
+        .child(panelTitle("files", "File system", t))
+        .child(div().flex_1())
+        .child(h_flex().gap(0).items_center().children(actions)))
+      .child(h_flex().h(28).flex_none().px(8).gap(1).items_center().text_size(12.5)
+        .children(MODES.map(([m, label]) => tab(m, label))));
   }
 
   // The branch, its sync state and the folder: one quiet line under the header.
@@ -758,9 +781,25 @@ class Panel {
       if (current) { if (!checking()) noteRecent(current); this.reveal(current, cx); }
     }
     const t = theme();
+    if (isCollapsed("files")) return collapsedPanel(this, "files", "File system", t);
     const bare = props()?.bare === true;
-    const body = this.mode === "files" ? this.tree(t) : this.mode === "changes" ? this.changes.render(t, cx)
-      : this.mode === "prs" ? this.prs.render(t, cx) : this.search.render(t, cx);
+    const wide = isWide(this);
+    if (wide && this.mode === "files" && !this.wideExtras) { this.wideExtras = true; this.changes.loadExtras(cx); }
+    // Wide: the explorer in a fixed column on the left, the other modes on the right.
+    const content = !wide ? [this.header(t), this.gitBar(t), this.modeBody(t, this.mode, cx)] : [
+      h_flex().h(34).flex_none().pl(14).pr(8).items_center().child(panelTitle("files", "File system", t)),
+      this.gitBar(t),
+      h_flex().flex_1().min_h(0).items_stretch()
+        .child(v_flex().w(Math.min(360, Math.round((this.panelWidth ?? 0) * 0.42))).flex_none().min_h(0)
+          .child(h_flex().h(34).flex_none().pl(14).pr(4).items_center().text_size(11.5).text_color(t.dim)
+            .child("Explorer").child(div().flex_1())
+            .child(h_flex().gap(0).items_center().children(this.modeActions(t, "files"))))
+          .child(this.tree(t)))
+        .child(div().w(1).flex_none().my(8).bg(t.border))
+        .child(v_flex().flex_1().min_w(0).min_h(0)
+          .child(this.header(t, true))
+          .child(this.modeBody(t, this.sideMode(), cx))),
+    ];
     repaintNewIcons(cx);
     return v_flex().id("files").relative().size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
@@ -780,9 +819,7 @@ class Panel {
           this.dragging = p.path; this.wasDrag = true; cx.notify();
         }
       })
-      .child(this.header(t))
-      .child(this.gitBar(t))
-      .child(body)
+      .children(content)
       .child(panelGrip(this, "files", t));
   }
 }

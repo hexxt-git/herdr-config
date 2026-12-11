@@ -325,7 +325,7 @@
                     "pane": {
                       "header": {
                         "content": {
-                          "mod": "sheet-pane"
+                          "mod": "logo-pane"
                         },
                         "height": 32,
                         "program_background": true
@@ -380,7 +380,7 @@
                         }
                       },
                       "size": {
-                        "weight": 1.454247236251831
+                        "weight": 1.5142402648925781
                       },
                       "min": 120,
                       "background": "background",
@@ -396,7 +396,7 @@
                         }
                       },
                       "size": {
-                        "weight": 1.077282190322876
+                        "weight": 1.0172890424728394
                       },
                       "min": 120,
                       "background": "background",
@@ -420,7 +420,7 @@
                     }
                   ],
                   "size": {
-                    "px": 332
+                    "px": 413
                   },
                   "min": 280,
                   "max": 900,

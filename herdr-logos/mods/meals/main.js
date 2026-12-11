@@ -2,7 +2,7 @@
 // The URL and key live in ~/.config/meal-tracker/api.json: { "url": ".../telegram-webhook/api", "key": "mt_..." }.
 // Days are cached by date in localStorage, so a day seen once shows at once, even after a restart.
 import { View, div, svg, PathBuilder } from "gpui-kit";
-import { panelGrip } from "./grip.js";
+import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, rows } from "./grip.js";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { home, readTextFile, theme, window, settings, checking } from "herdr";
 
@@ -163,18 +163,23 @@ export default class Meals extends View {
     const left = goal - totals.kcal;
     const objective = goals?.objective;
     const tone = (key, value, target, color) => (target && value > target ? this.overColor(t, objective, key, color) : color);
-    return v_flex().gap(10).px(14).pt(4).pb(12)
+    const kcal = v_flex().gap(10)
       .child(h_flex().items_end().gap(6)
         .child(div().text_size(24).font_semibold().text_color(t.foreground).child(num(totals.kcal)))
         .child(div().pb(4).text_size(12).text_color(t.dim).child(goal ? `/ ${num(goal)} kcal` : "kcal"))
         .child(div().flex_1())
         .child(div().pb(4).text_size(12).text_color(left < 0 ? tone("kcal", totals.kcal, goal, t.muted) : t.muted)
           .child(note ?? (!goal ? "" : left < 0 ? `${num(-left)} over` : `${num(left)} left`))))
-      .child(h_flex().child(this.bar(t, "kcal", totals.kcal, goal, tone("kcal", totals.kcal, goal, t.accent), 8)))
-      .child(h_flex().pt(6)
-        .child(this.ring(t, totals.protein_g, goals?.protein_g, tone("p", totals.protein_g, goals?.protein_g, t.ansi4), "Protein"))
-        .child(this.ring(t, totals.carbs_g, goals?.carbs_g, tone("c", totals.carbs_g, goals?.carbs_g, t.ansi3), "Carbs"))
-        .child(this.ring(t, totals.fat_g, goals?.fat_g, tone("f", totals.fat_g, goals?.fat_g, t.ansi5), "Fat")));
+      .child(h_flex().child(this.bar(t, "kcal", totals.kcal, goal, tone("kcal", totals.kcal, goal, t.accent), 8)));
+    const rings = h_flex()
+      .child(this.ring(t, totals.protein_g, goals?.protein_g, tone("p", totals.protein_g, goals?.protein_g, t.ansi4), "Protein"))
+      .child(this.ring(t, totals.carbs_g, goals?.carbs_g, tone("c", totals.carbs_g, goals?.carbs_g, t.ansi3), "Carbs"))
+      .child(this.ring(t, totals.fat_g, goals?.fat_g, tone("f", totals.fat_g, goals?.fat_g, t.ansi5), "Fat"));
+    // Wide: calories on the left, the three rings beside them in a fixed block.
+    if (isWide(this)) return h_flex().gap(24).px(14).pt(4).pb(14).items_center()
+      .child(kcal.flex_1().min_w(0))
+      .child(rings.w(300).flex_none());
+    return v_flex().gap(10).px(14).pt(4).pb(12).child(kcal).child(rings.pt(6));
   }
 
   card(t, m) {
@@ -202,6 +207,15 @@ export default class Meals extends View {
         .when(Boolean(m.note), (el) => el.child(div().pl(40).text_size(11).text_color(t.dim).child(`“${m.note}”`))));
   }
 
+  // Wide: cards in columns of at least 300 points, each row as tall as its tallest card.
+  grid(cards) {
+    if (!isWide(this)) return cards;
+    const columns = Math.max(2, Math.floor(((this.panelWidth ?? 0) - 16) / 300));
+    return rows(cards, columns).map((row) => h_flex().gap(8).items_start()
+      .children(row.map((c) => div().flex_1().min_w(0).child(c)))
+      .children(Array.from({ length: columns - row.length }, () => div().flex_1())));
+  }
+
   dayBody(t, d) {
     const allOpen = d.meals.length > 0 && d.meals.every((m) => this.open.has(m.id));
     return [
@@ -214,7 +228,7 @@ export default class Meals extends View {
           cx.notify();
         }, true, true).tooltip(allOpen ? "Collapse all" : "Expand all"))),
       d.meals.length
-        ? v_flex().gap(8).px(8).pb(8).children(d.meals.map((m) => this.card(t, m)))
+        ? v_flex().gap(8).px(8).pb(8).children(this.grid(d.meals.map((m) => this.card(t, m))))
         : div().px(14).text_size(12).text_color(t.dim).child("Nothing logged"),
     ];
   }
@@ -229,8 +243,10 @@ export default class Meals extends View {
     const totals = { kcal: avg("kcal"), protein_g: avg("protein_g"), carbs_g: avg("carbs_g"), fat_g: avg("fat_g") };
     const note = logged.length ? `avg of ${logged.length} day${logged.length === 1 ? "" : "s"}` : "nothing logged";
     const goal = goals?.kcal ?? 0;
+    const summary = rows.some((r) => r.entry) ? this.summary(t, totals, goals, note) : this.skeletonSummary(t);
+    if (isWide(this)) return [summary, this.weekChart(t, rows, goal)];
     return [
-      rows.some((r) => r.entry) ? this.summary(t, totals, goals, note) : this.skeletonSummary(t),
+      summary,
       v_flex().gap(2).px(8).pb(8).children(rows.map(({ n, entry }) => {
         const date = this.dateFor(n);
         const d = entry?.day;
@@ -251,6 +267,30 @@ export default class Meals extends View {
             .child(has ? `P ${Math.round(d.totals.protein_g)}` : ""));
       })),
     ];
+  }
+
+  // The wide week: a column per day, filled up to its calories against the goal (the line is the goal).
+  weekChart(t, days, goal) {
+    const H = 140, top = Math.max(goal || 2500, ...days.map((r) => r.entry?.day?.totals.kcal ?? 0)) * 1.05;
+    const goalAt = goal ? Math.round((H * goal) / top) : null;
+    return h_flex().gap(8).px(14).pb(14).items_end().children(days.map(({ n, entry }) => {
+      const date = this.dateFor(n);
+      const d = entry?.day;
+      const has = d?.meals.length > 0;
+      const over = has && d.goals?.kcal && d.totals.kcal > d.goals.kcal;
+      const fill = has ? Math.max(4, Math.round((H * d.totals.kcal) / top)) : 0;
+      return v_flex().id(`week-${date}`).flex_1().min_w(0).gap(6).items_center().py(6).rounded(9)
+        .when(n >= 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { this.daysAgo = n; this.view = "day"; cx.notify(); }))
+        .when(n === this.daysAgo, (el) => el.bg(t.selected))
+        .child(div().text_size(11.5).text_color(has ? t.foreground : t.dim).child(has ? num(d.totals.kcal) : n >= 0 && entry ? "–" : ""))
+        .child(div().relative().w(28).h(H).rounded(7).bg(n >= 0 && entry ? t.raised : "#00000000").overflow_hidden()
+          .when(has, (el) => el.child(div().absolute().bottom(0).left(0).right(0).h(fill).rounded(7)
+            .bg(over ? this.overColor(t, d.goals.objective, "kcal") : t.accent)))
+          .when(goalAt !== null && n >= 0, (el) => el.child(div().absolute().left(0).right(0).bottom(goalAt).h(1).bg(t.foreground).opacity(0.35))))
+        .child(div().text_size(11).text_color(n === 0 ? t.foreground : t.muted).child(`${WEEKDAYS[weekday(date)]} ${Number(date.slice(8))}`))
+        .child(div().text_size(10.5).text_color(t.ansi4).child(has ? `P ${Math.round(d.totals.protein_g)}` : ""));
+    }));
   }
 
   // The summary's shapes, solid and without numbers, for a view with nothing cached yet.
@@ -288,6 +328,7 @@ export default class Meals extends View {
 
   render(cx) {
     const t = theme();
+    if (isCollapsed("meals")) return collapsedPanel(this, "meals", "Nutrition", t);
     if (!checking()) this.ensure(cx, this.shown());
     const week = this.view === "week";
     const d = this.days[this.dateFor(this.daysAgo)]?.day;
@@ -300,7 +341,7 @@ export default class Meals extends View {
     const body = week ? this.weekBody(t) : d ? this.dayBody(t, d) : this.error ? [] : this.skeletonDay(t);
     // No ~/.config/meal-tracker/api.json yet: say so and how, instead of an empty day and dead controls.
     if (this.unset) return v_flex().id("meals").size_full().min_h(0).px(14).text_color(t.foreground).text_size(12.5)
-      .child(h_flex().h(32).flex_none().items_center().child(div().font_medium().child("Nutrition")))
+      .child(h_flex().h(32).flex_none().items_center().child(panelTitle("meals", "Nutrition", t)))
       .child(v_flex().gap(6).pt(4).text_size(12).text_color(t.dim)
         .child(div().text_color(t.muted).child("Not set up"))
         .child(div().child(`Put the bot's API URL and key (bot Settings → API access) in ${CONFIG().replace(home(), "~")}:`))
@@ -309,7 +350,7 @@ export default class Meals extends View {
           .on_click((_e, cx) => this.ensure(cx, this.shown(), true)).child("Check again")));
     return v_flex().id("meals").relative().size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .child(h_flex().h(32).flex_none().px(14).gap(4).items_center().text_size(12.5)
-        .child(div().font_medium().child("Nutrition"))
+        .child(panelTitle("meals", "Nutrition", t))
         .child(h_flex().id("meals-date").ml(2).px(6).h(22).gap(4).items_center().rounded(6).cursor_pointer()
           .text_size(11.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip(week ? "Show the day" : "Show the week")

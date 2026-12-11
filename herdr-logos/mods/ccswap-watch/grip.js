@@ -1,6 +1,6 @@
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { shared, setShared } from "herdr";
+import { shared, setShared, settings } from "herdr";
 
 // A drag grip drawn over the top centre of a side panel: dots that appear when the pointer is near. Press it and
 // release over another panel to swap their places; the tab row takes the request from shared "panel.swap".
@@ -18,6 +18,13 @@ export function panelGrip(host, id, t) {
   const dot = () => div().size(3).rounded(2).bg(source ? t.foreground : t.muted);
   const row = () => h_flex().gap(3).child(dot()).child(dot()).child(dot());
   return div().id(`panel-drag-${id}`).absolute().inset_0()
+    // The tab row needs real heights to fold a panel without resizing the ones below it.
+    .on_size_change((size, cx) => {
+      const zoom = settings().zoom, px = Math.round(size.height / zoom), width = Math.round(size.width / zoom);
+      const heights = shared("panels.heights") ?? {};
+      if (heights[id] !== px) setShared("panels.heights", { ...heights, [id]: px });
+      if (width !== host.panelWidth) { host.panelWidth = width; cx.notify(); }
+    })
     .on_window_mouse_move((e, cx) => {
       const now = Boolean(shared("panel.drag")) && inside(e.local_position, e.bounds);
       if (now === Boolean(host.dropHot)) return;
@@ -51,4 +58,42 @@ export function panelGrip(host, id, t) {
             .child(v_flex().gap(3).opacity(hot || source ? 1 : target ? 0 : 0).child(row()).child(row())),
         ),
     );
+}
+
+// Folded panels, by panel id, in shared "panels.collapsed". The tab row shrinks a folded panel's block to
+// COLLAPSED_HEIGHT (keep it in step with logo-tabs); the panel draws only its title line.
+export const COLLAPSED_HEIGHT = 34;
+// Past this width (points, measured by panelGrip into host.panelWidth) a panel switches to its wide layout.
+export const WIDE = 560;
+export const isWide = (host) => (host.panelWidth ?? 0) >= WIDE;
+// Splits items into rows of `columns` for a grid (gpui has no grid layout).
+export function rows(items, columns) {
+  const out = [];
+  for (let i = 0; i < items.length; i += columns) out.push(items.slice(i, i + columns));
+  return out;
+}
+export const isCollapsed = (id) => (shared("panels.collapsed") ?? []).includes(id);
+
+function toggleCollapsed(id) {
+  const list = shared("panels.collapsed") ?? [];
+  setShared("panels.collapsed", list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+}
+
+// The panel's name: a click folds the panel to its title line, or opens it again.
+export function panelTitle(id, name, t) {
+  const folded = isCollapsed(id);
+  return h_flex().id(`panel-title-${id}`).h(24).px(6).ml(-6).gap(5).flex_none().items_center().rounded(6).cursor_pointer()
+    .text_size(12.5).font_medium().text_color(t.foreground).hover((s) => s.bg(t.hover))
+    .accessibility_label(folded ? `Expand ${name}` : `Collapse ${name}`)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => { toggleCollapsed(id); cx.notify(); })
+    .child(name)
+    .child(svg(`mods/files-grip/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim));
+}
+
+// A folded panel: its title on one line, still draggable by the grip.
+export function collapsedPanel(host, id, name, t) {
+  return h_flex().id(`panel-${id}-collapsed`).relative().size_full().px(14).items_center().text_color(t.foreground)
+    .child(panelTitle(id, name, t))
+    .child(panelGrip(host, id, t));
 }

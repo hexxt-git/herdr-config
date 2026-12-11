@@ -4,3 +4,4 @@ gpui-kit.d.ts
 .state/
 .cache/
 .bin/
+.sky/

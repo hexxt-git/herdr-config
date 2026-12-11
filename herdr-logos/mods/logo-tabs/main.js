@@ -1,6 +1,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, nextCommand, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
+import { SkyLayer } from "./sky-layer.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -39,6 +40,10 @@ function mix(background, foreground, weight) {
 
 // Source Control is a mode of the Files panel.
 const PANELS = ["files", "ccswap", "meals"];
+// A folded panel (shared "panels.collapsed", set by the panel's title) keeps only its title line: the
+// panels' grip.js COLLAPSED_HEIGHT. PANEL_MIN is the layout's min height for an open panel.
+const COLLAPSED_HEIGHT = 34, PANEL_MIN = 120;
+const collapsedPanels = () => shared("panels.collapsed") ?? [];
 
 // Herdr's own rename prompt doesn't match the rest: ask in my-prompt, which runs tab.rename with the name.
 function renameTab(tab) {
@@ -57,6 +62,7 @@ function readOpen() {
 
 export default class Tabs extends View {
   init(_props, cx) {
+    this.skyLayer = new SkyLayer();
     this.open = readOpen();
     this.swapSeen = shared("panel.swap")?.n ?? 0;
     this.sent = {};
@@ -77,6 +83,7 @@ export default class Tabs extends View {
         // ⌘⇧E, ⌘⇧F, ⌃⇧G: the Files panel in that mode, opened if it's off.
         if (c === "explorer" || c === "search" || c === "scm" || c === "prs") {
           if (!this.open.includes("files")) this.toggle("files");
+          if (collapsedPanels().includes("files")) setShared("panels.collapsed", collapsedPanels().filter(id => id !== "files"));
           setShared("files.show", { mode: { explorer: "files", scm: "changes", search: "search", prs: "prs" }[c], n: Date.now() });
           cx.notify();
           continue;
@@ -187,11 +194,16 @@ export default class Tabs extends View {
         const tree = JSON.parse(JSON.stringify(root));
         const col = findNode(tree, "panel");
         // Sizes belong to the slots, not the panels: a panel takes the size of the place it moves into.
-        const sizes = col.children.map((c) => c.size);
+        // A folded panel keeps its title-line size, and open panels share the open slots' sizes.
+        const folded = (c) => collapsedPanels().includes(c.id.slice(2));
+        const sizes = col.children.filter((c) => !folded(c)).map((c) => c.size);
         col.children = want.map((id) => col.children.find((c) => c.id === id));
-        col.children.forEach((c, i) => {
-          if (sizes[i] === undefined) delete c.size;
-          else c.size = sizes[i];
+        let slot = 0;
+        col.children.forEach((c) => {
+          if (folded(c)) return;
+          const size = sizes[slot++];
+          if (size === undefined) delete c.size;
+          else c.size = size;
         });
         run("layout.set", { layout: tree });
       }
@@ -206,8 +218,70 @@ export default class Tabs extends View {
       };
       for (const id of PANELS) set(`p-${id}`, visible.includes(id));
       set("panel", visible.length > 0);
+      if (!again) again = this.applyCollapsed(root, landing, send);
     }
     if (again) cx.timer.after(250, (cx) => cx.notify());
+  }
+
+  // Folds each panel block in shared "panels.collapsed" to its title line. Its weight goes to the open panels
+  // above it (below, if none are above), split by their weights; reopening takes exactly that back. The record,
+  // localStorage "panels.folds", is { id: { weight, gifts: { recipient: amount } } }.
+  applyCollapsed(root, landing, send) {
+    const folded = collapsedPanels();
+    const tree = JSON.parse(JSON.stringify(root));
+    const column = findNode(tree, "panel")?.children ?? [];
+    const node = (id) => column.find((c) => c.id === `p-${id}`);
+    const isFolded = (n) => n.size?.px === COLLAPSED_HEIGHT && n.min === COLLAPSED_HEIGHT;
+    let folds = {};
+    try { folds = JSON.parse(localStorage.getItem("panels.folds") ?? "{}") ?? {}; } catch {}
+    let changed = false;
+    for (const id of PANELS) {
+      const n = node(id);
+      if (!n || folded.includes(id) || (n.size?.px === undefined && n.min === PANEL_MIN)) continue;
+      const fold = folds[id] ?? { weight: 1, gifts: {} };
+      for (const [other, amount] of Object.entries(fold.gifts ?? {})) {
+        const o = node(other);
+        if (o?.size?.weight !== undefined) o.size.weight = Math.max(0.05, o.size.weight - amount);
+        else if (folds[other]) folds[other].weight = Math.max(0.05, folds[other].weight - amount);
+      }
+      n.size = { weight: fold.weight };
+      n.min = PANEL_MIN;
+      delete folds[id];
+      changed = true;
+    }
+    for (const id of PANELS) {
+      const n = node(id);
+      if (!n || !folded.includes(id) || isFolded(n)) continue;
+      const weight = n.size?.weight ?? 1, at = column.indexOf(n);
+      const open = (c) => !c.hidden && c.size?.weight !== undefined && !isFolded(c) && !folded.includes(c.id.slice(2));
+      let takers = column.slice(0, at).filter(open);
+      if (!takers.length) takers = column.slice(at + 1).filter(open);
+      const total = takers.reduce((sum, c) => sum + c.size.weight, 0);
+      // The title line's fixed height comes out of every weighted panel; giving that much less keeps the
+      // panels that get nothing at their pixel height. Needs the heights the panels report (grip.js).
+      const heights = shared("panels.heights") ?? {};
+      const weighted = column.filter((c) => c === n || open(c));
+      const space = weighted.reduce((sum, c) => sum + (heights[c.id.slice(2)] ?? NaN), 0);
+      const all = weighted.reduce((sum, c) => sum + c.size.weight, 0);
+      const share = space > COLLAPSED_HEIGHT ? Math.max(0, weight - COLLAPSED_HEIGHT * all / space) : weight;
+      const gifts = {};
+      for (const c of takers) {
+        const amount = share * c.size.weight / total;
+        c.size.weight += amount;
+        gifts[c.id.slice(2)] = amount;
+      }
+      folds[id] = { weight, gifts };
+      n.size = { px: COLLAPSED_HEIGHT };
+      n.min = COLLAPSED_HEIGHT;
+      changed = true;
+    }
+    if (!changed) return false;
+    const key = folded.join();
+    if (landing("collapse", key)) return true;
+    send("collapse", key);
+    if (!checking()) localStorage.setItem("panels.folds", JSON.stringify(folds));
+    run("layout.set", { layout: tree });
+    return true;
   }
 
   syncSidebar(sidebar) {
@@ -353,7 +427,9 @@ export default class Tabs extends View {
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
     const restore = sidebar?.hidden ? 28 : 0;
     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < 90;
-    const left = Math.max(compact ? 4 : 11, lightsPadding);
+    // Beside the sidebar the first tab sits flush with the sheet's left edge: its rounded corner is the
+    // sheet's corner, with no step where the sky shows around it.
+    const left = sidebar?.hidden ? Math.max(compact ? 4 : 11, lightsPadding) : lightsPadding;
     const right = compact ? 4 : 12;
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
@@ -383,13 +459,14 @@ export default class Tabs extends View {
       const program = lead?.program;
       const name = label(c, lead);
       const file = files[c.id], dirty = Boolean(file && !file.view && unsaved[file.path]);
-      const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const squeeze = c.active && narrowTab;
+      const flush = i === 0 && left === 0;
       const tab = h_flex().id(`tab-${c.id}`).h(TAB_HEIGHT).px(squeeze ? 4 : 13).gap(squeeze ? 4 : 7).rounded_t(9).items_center().flex_none().text_size(12.5)
         .when(c.active, el => el.bg(sheetColor ?? t.background)
           .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
-        .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
+        // Solid, so the sky behind the bar doesn't show through.
+        .when(!c.active, el => el.bg(t.chrome).hover(s => s.bg(mix(t.chrome, t.foreground, 0.06))))
         .text_color(ink)
         .on_mouse_down("left", (e, cx) => {
           cx.stop_propagation();
@@ -423,7 +500,7 @@ export default class Tabs extends View {
             : this.hoverTab !== c.id && (c.status === "blocked" || c.status === "done") ? div().size(6).rounded(3).bg(t[c.status])
             : svg("mods/pane/close.svg").size(12))));
       return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
-        .when(!compact, el => el.px(4))
+        .when(!compact, el => el.pr(4).pl(flush ? 0 : 4))
         // A rename or status dot on this or an earlier tab can push the active one out.
         .on_size_change((size, cx) => {
           this.widths.set(c.id, size.width / settings().zoom);
@@ -431,7 +508,7 @@ export default class Tabs extends View {
           this.measure(cx);
         })
         .child(tab)
-        .when(c.active && !compact, el => el.child(foot("left").left(-5)))
+        .when(c.active && !compact && !flush, el => el.child(foot("left").left(-5)))
         .when(c.active && !compact, el => el.child(foot("right").right(-5)));
     };
     this.shown = shown;
@@ -473,7 +550,10 @@ export default class Tabs extends View {
     };
     const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
     const captionSize = compact ? 20 : windows ? 28 : 22;
+    // The sidebar's sky runs on behind the tabs; with the sidebar hidden there is no sky to continue.
+    const sky = sidebar?.hidden ? null : this.skyLayer.render(cx, sidebar?.size?.px ?? 0, 0);
     return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right)
+      .when(Boolean(sky), el => el.child(sky))
       .on_size_change(({ width }, cx) => {
         if (width === this.rowWidth) return;
         this.rowWidth = width;
@@ -499,7 +579,7 @@ export default class Tabs extends View {
         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "my-new-menu", kind: "popup", frame: "none", width: 250, height: 512 }))))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(2)
-        .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
+        .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "File system","mods/files/file.svg")))
         .when(panelIcons && enabled.includes("ccswap"), el => el.child(panelButton("ccswap", "Accounts", "mods/ccswap-watch/accounts.svg")))
         .when(panelIcons && enabled.includes("meals"), el => el.child(panelButton("meals", "Nutrition", "mods/meals/meals.svg")))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()

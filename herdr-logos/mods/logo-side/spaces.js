@@ -25,7 +25,7 @@ export function spaceMark(mark, name, t, color, size) {
   if (lettersOn()) return letterMark(name === "~" ? "~" : name, color, size, size * 0.62);
   const label = ([...name.replace(/[^\p{L}\p{N}~]/gu, "")][0] ?? "?").toUpperCase();
   return h_flex().size(size).flex_none().rounded(4).items_center().justify_center()
-    .bg(t.hover).border_1().border_color(t.border)
+    .bg(t.tile ?? t.hover).border_1().border_color(t.tileBorder ?? t.border)
     .text_size(size * 0.62).font_semibold().text_color(color).child(label);
 }
 

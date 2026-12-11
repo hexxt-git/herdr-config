@@ -1,6 +1,8 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
+import { agents, checking, keys, layout, nextCommand, openOverlay, props, run, settings, spaces, theme, updates, window } from "herdr";
+import { SkyPainter } from "./skyview.js";
+import { SkyLayer } from "./sky-layer.js";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList, repaintNewMarks } from "./spaces.js";
@@ -13,6 +15,18 @@ export default class SheetSide extends View {
     if (options?.menu) { this.menu = new SidebarMenu(options, cx); return; }
     this.part = options?.part ?? "spaces";
     const persist = !checking();
+    if (this.part === "top" || this.part === "spaces") this.skyLayer = new SkyLayer();
+    if (this.part === "top" && persist) {
+      this.sky = new SkyPainter(cx);
+      cx.spawn(async cx => {
+        for (;;) {
+          const command = await nextCommand();
+          if (command === "sky-tour") this.sky.startTour(cx);
+          else if (command === "sky-stop") this.sky.stop(cx);
+          else if (command?.startsWith("sky-go-")) this.sky.goto(Number(command.slice(7)), cx);
+        }
+      });
+    }
     if (this.part === "spaces") {
       this.spaces = new SpaceList(cx, persist);
       this.scroll = ScrollHandle.new();
@@ -22,16 +36,16 @@ export default class SheetSide extends View {
     }
   }
 
-  button(t, id, glyph, label, action) {
+  button(t, id, glyph, label, action, color = t.dim) {
     return h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(7)
-      .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip(label)
+      .text_color(color).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip(label)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(icon(glyph, 15));
   }
 
   search(t, mac, width) {
     const hint = formatShortcut(keys().find(k => k.section === "global" && k.action === "mod.open:my-palette")?.keys, mac);
     return h_flex().id("sheet-search").h(28).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
-      .bg(t.hover).text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
+      .bg(t.hover).text_color(settings().dark ? "#ffffffb0" : t.muted).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("mod.open", { name: "my-palette" }))
       .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"))
@@ -40,8 +54,7 @@ export default class SheetSide extends View {
 
   top(t, narrow, mac, width) {
     const label = narrow ? "Expand sidebar" : sidebarMode() === "hide" ? "Hide sidebar" : "Fold sidebar";
-    const toggle = this.button(t, "sheet-sidebar-toggle", "sidebar", label,
-      toggleSidebar);
+    const toggle = this.button(t, "sheet-sidebar-toggle", "sidebar", label, toggleSidebar, settings().dark ? "#ffffffb0" : t.muted);
     const hasLights = mac && !window()?.fullscreen;
     if (narrow) {
       // The bottom expand button stays clear of the native title bar at any zoom.
@@ -158,11 +171,23 @@ export default class SheetSide extends View {
     const width = node?.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
     const narrow = !expanded(width);
     if (this.part === "top") rememberWidth(root, node);
+    const mac = window()?.platform === "macos";
+    // Over the sky the theme's greys are too faint: everything drawn on it uses lighter ones.
+    const onSky = settings().dark ? { ...t, dim: "#ffffffa0", muted: "#ffffffcc", tile: "#171717", tileBorder: "#2a2a2a" } : t;
     switch (this.part) {
-      case "top": return this.top(t, narrow, window()?.platform === "macos", width);
+      case "top": return this.withSky(cx, width, 0, this.top(onSky, narrow, mac, width));
       case "foot": return this.footer(t, narrow);
       case "agents": return this.agents ? this.agentList(t, narrow) : div().size_full();
-      default: return this.spaces ? this.spaceList(t, narrow, window()?.platform === "macos", width) : div().size_full();
+      default: return this.withSky(cx, width, findNode(root, "sidebar-top")?.size?.px ?? 46,
+        this.spaces ? this.spaceList(onSky, narrow, mac, width) : div().size_full());
     }
+  }
+
+  // The sky sits behind the content; `offset`: how far below the sidebar's top this block starts.
+  withSky(cx, width, offset, content) {
+    this.sky?.setWidth(width, cx);
+    const sky = this.skyLayer?.render(cx, 0, offset);
+    if (!sky) return content;
+    return div().size_full().relative().overflow_hidden().child(sky).child(content);
   }
 }

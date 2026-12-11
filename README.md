@@ -21,11 +21,17 @@ The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`
 [`RECIPE.md`](herdr-logos/RECIPE.md) describes every part in detail.
 
 - **Sidebar** (`logo-side`)
+  - A sky behind its top that carries on behind the tab bar: soft, twisted colour streams over a sky lit
+    by the sun's real elevation where you are, with the weather from wttr.in (clear, partly cloudy,
+    cloudy, fog, rain, storm with lightning, snow). It repaints every few minutes and crossfades.
+    "Sky: show every state" in the palette runs through them. The first version is kept in
+    `logo-side/.sky-v1.js`.
   - Project logos: found automatically (favicon, icon, logo) or set per folder in `space-logos.json`.
   - Spaces grouped by folder, worktrees nested under their checkout, git branch and ahead/behind.
   - Agents grouped by status, with their helpers.
   - **Servers**: dev servers and Docker containers your terminals started, named by tool, with their ports.
 - **Tab row** (`logo-tabs`): program icons, live agent titles, status marks, overflow chips, panel toggles.
+  The first tab sits flush with the sheet, so its corner is the sheet's corner.
   Closing a tab with unsaved edits or a running program asks first.
 - **Side panels**, stackable and reorderable by dragging their grip:
   - **Files**, with four modes in its header:
@@ -121,6 +127,7 @@ data are never involved.
 sh demo/start.sh     # opens the demo window (home: ~/.herdr-demo)
 sh demo/stage.sh     # spaces, agents, dev servers, a README tab
 sh demo/shoot-all.sh # every screenshot here, plus herdr-logos/preview.png
+node demo/shoot-sky.mjs <out> [sky.js]  # the sidebar sky in every state (SKY_ONLY=0,3 for some)
 sh demo/stop.sh      # or demo/reset.sh to delete the demo home too
 ```
 
