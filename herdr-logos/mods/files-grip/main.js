@@ -75,12 +75,14 @@ function claim(what) {
 }
 
 // files-grip.open:{"path","root","line","col"} from bin/open, the `open` that Herdr terminals use.
+// Chained, because openFile drops a waiting request when a newer one arrives.
+let opening = Promise.resolve();
 function openRequest(json) {
   let req;
   try { req = JSON.parse(json); } catch { return; }
   if (typeof req?.path !== "string") return;
   const goto = req.line ? { line: req.line, col: req.col ?? 1, len: 0 } : null;
-  openFile({ path: req.path, root: req.root ?? null, keep: true, goto });
+  opening = opening.then(() => openFile({ path: req.path, root: req.root ?? null, keep: true, goto }));
 }
 
 class Panel {
