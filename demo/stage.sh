@@ -23,6 +23,7 @@ do_ tab.new "{\"space\":\"$web\",\"name\":\"dev\",\"argv\":[\"python3\",\"-m\",\
 
 api=$(do_ space.new "{\"folder\":\"$code/work/orvane-api\",\"argv\":[\"$agent\",\"refunds\",\"working\"]}" | id space)
 do_ tab.new "{\"space\":\"$api\",\"name\":\"dev\",\"argv\":[\"node\",\"src/server.js\"],\"focus\":false}" > /dev/null
-do_ tab.new "{\"space\":\"$api\",\"mod\":\"viewer\",\"name\":\"README.md\",\"props\":{\"path\":\"$code/work/orvane-api/README.md\",\"on\":null,\"root\":\"$code/work/orvane-api\"},\"focus\":false}" > /dev/null
+readme=$(do_ tab.new "{\"space\":\"$api\",\"mod\":\"viewer\",\"name\":\"README.md\",\"props\":{\"path\":\"$code/work/orvane-api/README.md\",\"on\":null,\"root\":\"$code/work/orvane-api\"},\"focus\":false}" | id pane)
+do_ pane.rename "{\"pane\":\"$readme\",\"name\":\"README.md\"}" > /dev/null
 do_ space.select "{\"id\":\"$api\"}" > /dev/null
 echo "Staged: $api"

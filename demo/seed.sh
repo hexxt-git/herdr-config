@@ -22,6 +22,8 @@ g "$api" checkout -q -b feature/refunds
 printf '\nexport async function refund(order, amount) {\n  if (!(amount > 0) || amount > order.captured - order.refunded) throw new RangeError("amount out of range");\n  order.refunded += amount;\n  order.status = order.refunded === order.captured ? "refunded" : "partially_refunded";\n  return order;\n}\n' >> "$api/src/routes/orders.js"
 mkdir -p "$api/test"
 printf 'import { test } from "node:test";\nimport assert from "node:assert";\nimport { refund } from "../src/routes/orders.js";\n\ntest("partial refund", () => {\n  const order = { captured: 1000, refunded: 0 };\n  assert.equal(refund(order, 400).status, "partially_refunded");\n});\n' > "$api/test/refunds.test.js"
+# A redrawn icon, for the image diff.
+cp "$here/fake/favicon-new.svg" "$api/public/favicon.svg"
 
 # orvane-web: a worktree for the checkout redesign, nested under its checkout in the sidebar.
 web="$code/work/orvane-web"

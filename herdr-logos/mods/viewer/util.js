@@ -4,6 +4,17 @@ import { exec, appHome, shared, setShared, checking, settings } from "herdr";
 import { createHash } from "crypto";
 import { mkdir } from "fs/promises";
 
+// The viewer's localStorage is scoped to one file, so a choice meant for every tab (wrap, diff layout,
+// image diff mode, Markdown mode) lives in shared "viewer.prefs", which Herdr keeps across restarts.
+export function pref(key, fallback) {
+  return shared("viewer.prefs")?.[key] ?? fallback;
+}
+
+export function setPref(key, value) {
+  if (checking()) return;
+  setShared("viewer.prefs", { ...(shared("viewer.prefs") ?? {}), [key]: value });
+}
+
 const KINDS = {
   image: ["png", "apng", "jpg", "jpeg", "jfif", "pjpeg", "gif", "webp", "bmp", "svg", "ico", "cur", "icns", "heic", "heif", "tif", "tiff", "avif", "jxl",
     "jp2", "j2k", "qoi", "tga", "psd", "exr", "hdr", "dds", "pbm", "pgm", "ppm", "pnm", "pcx", "xbm",
@@ -122,7 +133,7 @@ export function unsaved(t) {
 
 // A search field's frame: clicking anywhere in it focuses the input.
 export function searchBox(t, id, label, state, input, active, width = 260) {
-  return h_flex().id(id).w(width).h(24).px(8).gap(6).items_center().rounded(6).border_1().border_color(active ? t.accent : t.border)
+  return h_flex().id(id).w(width).h(24).px(8).gap(6).items_center().rounded(6).bg(active ? look(t).selected : look(t).hover)
     .cursor_text().accessibility_label(label).on_click(() => state.focus())
     .child(svg("mods/viewer/icons/search.svg").size(12).text_color(t.dim))
     .child(input.flex_1().h_full().text_size(12).text_color(t.foreground));
@@ -136,8 +147,8 @@ export function toggle(t, id, icon, label, on, action) {
     .on_click((_e, cx) => action(cx))
     .child(svg(icon).size(13))
     .child(label)
-    .child(div().relative().w(22).h(12).flex_none().rounded(6).bg(on ? t.accent : t.raised).border_1().border_color(on ? t.accent : t.border)
-      .child(div().absolute().top(1).size(8).rounded(4).bg(on ? t.accent_foreground : t.muted).left(on ? 11 : 1)));
+    .child(div().relative().w(22).h(12).flex_none().rounded(6).bg(on ? `${t.foreground}40` : t.raised).border_1().border_color(on ? "#00000000" : t.border)
+      .child(div().absolute().top(1).size(8).rounded(4).bg(on ? t.foreground : t.muted).left(on ? 11 : 1)));
 }
 
 export function iconButton(t, id, icon, label, action, size = 22) {

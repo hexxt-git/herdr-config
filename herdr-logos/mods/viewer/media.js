@@ -1,8 +1,8 @@
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, run, theme, appHome, checking } from "herdr";
+import { exec, run, appHome, checking } from "herdr";
 import { exists, readFile, writeFile, mkdir } from "fs/promises";
-import { extOf, kindOf, cacheFor, fmtBytes, fmtTime, message, sep, iconButton } from "./util.js";
+import { extOf, kindOf, cacheFor, fmtBytes, fmtTime, message, iconButton } from "./util.js";
 
 const THUMBS = 12, BARS = 140, WAVE_H = 96;
 

@@ -13,7 +13,7 @@ import { v_flex, h_flex, Editor, EditorState, TextView, TextareaState, Textarea,
 import { exec, settings, theme, home, notify } from "herdr";
 import { exists } from "fs/promises";
 import { TextKind } from "./text.js";
-import { sep, message, look, menuPanel, menuRow, menuLabel, menuDivider, cacheFor, extOf, iconButton } from "./util.js";
+import { sep, message, look, menuPanel, menuRow, menuLabel, menuDivider, cacheFor, extOf, pref, setPref } from "./util.js";
 import { languageFor } from "./lang.js";
 import { parse, serialize, block, LIST, TEXTUAL, numberOf } from "./mdblocks.js";
 
@@ -91,7 +91,7 @@ export class MarkdownKind extends TextKind {
   constructor(v) {
     super(v);
     this.wrap = true;
-    this.mode = localStorage.getItem("markdown.mode") === "source" ? "source" : "write";
+    this.mode = pref("markdown.mode", "write") === "source" ? "source" : "write";
     this.fields = new Map();
     this.codes = new Map();
     this.active = null;
@@ -101,7 +101,7 @@ export class MarkdownKind extends TextKind {
     this.lastKey = null;
     this.scroll = ScrollHandle.new();
     this.folded = new Set();
-    this.outline = localStorage.getItem("markdown.outline") === "1";
+    this.outline = pref("markdown.outline", false);
   }
 
   // Blocks under a folded heading, up to the next heading of the same or a higher level.
@@ -598,7 +598,7 @@ export class MarkdownKind extends TextKind {
     if (mode === "source") this.state.set_value(serialize(this.doc));
     else this.loadDoc(this.state.value());
     this.mode = mode;
-    localStorage.setItem("markdown.mode", mode);
+    setPref("markdown.mode", mode);
     if (mode === "source") this.state.focus();
     else this.v.focus.focus();
     cx.notify();
@@ -674,7 +674,7 @@ export class MarkdownKind extends TextKind {
 
   command(c, cx) {
     if (["bold", "italic", "code", "link", "strike"].includes(c)) return this.format(c, cx);
-    if (c === "outline") { this.outline = !this.outline; localStorage.setItem("markdown.outline", this.outline ? "1" : "0"); cx.notify(); return; }
+    if (c === "outline") { this.outline = !this.outline; setPref("markdown.outline", this.outline); cx.notify(); return; }
     if (c === "undo") return this.undo(cx);
     if (c === "redo") return this.undo(cx, true);
     super.command(c, cx);
@@ -851,7 +851,12 @@ export class MarkdownKind extends TextKind {
     const cell = (r, c) => {
       const on = editing && editing.r === r && editing.c === c;
       const text = rows[r][c] ?? "";
-      return div().id(`cell-${b.id}-${r}-${c}`).flex_1().min_w(0).h(36).px(10).flex().items_center()
+      // A cell that is only ![alt](path) shows the picture at the column's width, as GitHub does.
+      const pic = !on ? IMAGE.exec(text.trim()) : null, img = pic ? this.picture(pic[2]) : null;
+      const colW = Math.max(40, this.textWidth(b) / cols - 20);
+      const shown = img?.src ? image(img.src).w(Math.min(img.w, colW)).h(Math.min(img.w, colW) * img.h / img.w).rounded(4) : null;
+      return div().id(`cell-${b.id}-${r}-${c}`).flex_1().min_w(0).min_h(36).px(10).flex().items_center()
+        .when(Boolean(shown), el => el.py(8))
         .when(c < cols - 1, el => el.border_r(1).border_color(t.border))
         .when(r === 0, el => el.font_medium())
         .when(align[c] === "right", el => el.justify_end()).when(align[c] === "center", el => el.justify_center())
@@ -859,6 +864,8 @@ export class MarkdownKind extends TextKind {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); this.editCell(b, r, c, cx); })
         .child(on ? Input.new(editing.state).w_full().text_size(14).text_color(t.foreground)
+          : shown ? shown
+          : img?.error ? div().text_size(13).text_color(t.dim).child(`Image not found: ${pic[2]}`)
           : div().w_full().truncate().when(align[c] === "right", el => el.text_right()).child(TextView.markdown(`cell-md-${b.id}-${r}-${c}`, text || " ").selectable(false)));
     };
     const quiet = (id, label, action) => div().id(id).px(6).h(22).flex().items_center().rounded(5).text_size(12).text_color(t.dim)
@@ -1107,7 +1114,7 @@ export class MarkdownKind extends TextKind {
     const { left } = super.status(t);
     const words = (this.mode === "write" && this.doc ? this.blocks.map(b => b.text).join(" ") : this.state?.value() ?? "").match(/\S+/g)?.length ?? 0;
     left.splice(1, 1, div().child(`${words.toLocaleString()} words`));
-    const right = [h_flex().h(18).flex_none().items_center().p(1).rounded(5).border_1().border_color(t.border)
+    const right = [h_flex().h(18).flex_none().items_center().gap(1)
       .children([["write", "Write"], ["source", "Source"]].map(([mode, label]) => h_flex().id(`mode-${mode}`).h_full().px(7).items_center().rounded(4).cursor_pointer().text_size(11)
         .text_color(this.mode === mode ? t.foreground : t.muted).when(this.mode === mode, el => el.bg(t.selected))
         .hover(s => s.text_color(t.foreground))

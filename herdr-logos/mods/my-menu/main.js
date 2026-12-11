@@ -5,11 +5,11 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec, checking, settings, setShared } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec, checking, settings, shared, setShared } from "herdr";
 
 // Near-black panel with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
-  ? { panel: "#050505", line: "#ffffff22", divider: "#ffffff0d", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5", icon: "#8b8b8b", hint: "#6b6b6b" }
+  ? { panel: "#050505", line: "#ffffff12", divider: "#ffffff0d", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5", icon: "#8b8b8b", hint: "#6b6b6b" }
   : { panel: t.popover, line: t.border, divider: t.border, selected: t.selected, hover: t.hover, text: t.foreground, icon: t.muted, hint: t.dim };
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -63,6 +63,7 @@ function items(p, git) {
     case "tab":
       return [
         ["Rename", "tab.rename", { id: tg.id }],
+        ...(shared("viewer.tabs")?.[tg.id]?.path ? [["Copy path", "copy-path", { path: shared("viewer.tabs")[tg.id].path }]] : []),
         ["New tab", "tab.new", { space: tg.space }],
         ["Close", "tab.close", { id: tg.id, viaTabs: true }],
       ];
@@ -76,16 +77,13 @@ function items(p, git) {
     default:
       return [
         ["New space", "space.new", {}],
-        ["Keybinds", "app.help", {}],
-        ["Theme: graphite", "app.theme", { name: "graphite" }],
-        ["Theme: ink", "app.theme", { name: "ink" }],
-        ["Theme: moss", "app.theme", { name: "moss" }],
-        ["Theme: atom one dark", "app.theme", { name: "atom-one-dark" }],
+        ["Keys", "app.help", {}],
       ];
   }
 }
 
 function menuIcon(command, args) {
+  if (command === "copy-path") return "mods/files-grip/i/copy.svg";
   const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? (args?.direction === "down" ? "panel-bottom" : "panel-right") : command === "pane.zoom" ? "square" : "terminal";
   return `mods/workspace-chrome/${name}.svg`;
 }
@@ -145,6 +143,12 @@ function shortcut(name, args) {
   return formatShortcut(k?.keys, window()?.platform === "macos");
 }
 
+// The same rename card as logo-tabs' (my-prompt runs the command with the name).
+function rename(title, value, name, args) {
+  openOverlay({ mod: "my-prompt", kind: "dialog", frame: "none", width: 380, height: 150,
+    props: { title, value: value ?? "", command: { name, args } } });
+}
+
 export default class Menu extends View {
   init(_props, cx) {
     // Herdr opens the terminal menu in its own frame; reopen it frameless at the pointer.
@@ -176,7 +180,12 @@ export default class Menu extends View {
     closeOverlay(props()?.overlay);
     // The tab bar's close asks before dropping unsaved file edits or running programs.
     if (it[2]?.viaTabs) { setShared("tab.close-request", it[2].id); run("logo-tabs.close"); }
-    else if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
+    // Renames ask in my-prompt, not Herdr's own prompt.
+    else if (it[1] === "copy-path") exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", it[2].path]).catch(() => {});
+    else if (it[1] === "tab.rename") { setShared("tab.rename-request", it[2].id); run("logo-tabs.rename"); }
+    else if (it[1] === "space.rename") rename("Rename space", spaces().find(s => s.id === it[2].id)?.name, "space.rename", it[2]);
+    else if (it[1] === "pane.rename") rename("Rename pane", panes().find(p => p.id === it[2].pane)?.name, "pane.rename", it[2]);
+    else if (it[1] === "worktree") openOverlay({ mod: "my-worktree", kind: "dialog", frame: "none", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: { frameless: true, ...it[2] } });
     else run(it[1], it[2]);
   }
 
@@ -216,12 +225,12 @@ export default class Menu extends View {
             .rounded(9)
             .items_center()
             .justify_between()
-            .text_color(it[1].endsWith(".close") ? t.blocked : l.text)
+            .text_color(l.text)
             .when(i === this.at, (el) => el.bg(l.selected))
             .hover((s) => s.bg(l.hover))
             .accessibility_label(shortcut(it[1], it[2]) ? `${it[0]}, ${shortcut(it[1], it[2])}` : it[0])
             .on_click((_e, cx) => this.choose(i, cx))
-            .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(it[1].endsWith(".close") ? t.blocked : l.icon))
+            .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(l.icon))
             .child(div().flex_1().child(it[0]))
             .child(div().text_size(11).text_color(l.hint).child(shortcut(it[1], it[2])))),
         ),

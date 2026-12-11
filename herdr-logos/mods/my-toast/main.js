@@ -9,12 +9,12 @@ import { props, closeOverlay, openOverlay, run, theme, checking, focused, shared
 
 // Near-black cards with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
-  ? { panel: "#050505", line: "#ffffff22", tile: "#ffffff0f", chip: "#ffffff12", title: "#f5f5f5", text: "#e5e5e5", body: "#8b8b8b", hint: "#6b6b6b", back: ["#050505", "#141414", "#1f1f1f"] }
+  ? { panel: "#050505", line: "#ffffff12", tile: "#ffffff0f", chip: "#ffffff12", title: "#f5f5f5", text: "#e5e5e5", body: "#8b8b8b", hint: "#6b6b6b", back: ["#050505", "#141414", "#1f1f1f"] }
   : { panel: t.popover, line: t.border, tile: t.hover, chip: t.selected, title: t.foreground, text: t.foreground, body: t.muted, hint: t.dim, back: [t.popover, t.raised, t.surface] };
 
 const W = 560, H = 66;
 const STAY = 40000;
-const STATUS = { success: "done", warning: "blocked", error: "blocked", info: "accent" };
+const STATUS = { success: "done", warning: "blocked", error: "blocked", info: "muted" };
 
 // Herdr's own agent notifications carry no icon: find the program from the click action's target, else by the
 // program name the title starts with ("Claude Code finished").
@@ -68,7 +68,7 @@ export default class Toast extends View {
     if (checking()) return;
     if (!p.stage) {
       closeOverlay(p.overlay);
-      const { overlay, ...note } = p;
+      const { overlay: _overlay, ...note } = p;
       writeTextFile(`${appHome()}/data/my-toast-last.json`, JSON.stringify(note, null, 2)).catch(() => {});
       const item = { ...note, id: `${Date.now()}-${nextId++}` };
       setShared("toast.queue", host ? [...queue(), item] : [item]);

@@ -1,0 +1,13 @@
+{
+  "name": "herdr-config",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tools/test.mjs",
+    "lint": "eslint herdr-logos/mods",
+    "check": "node tools/check.mjs"
+  },
+  "devDependencies": {
+    "eslint": "^10.16.0"
+  }
+}

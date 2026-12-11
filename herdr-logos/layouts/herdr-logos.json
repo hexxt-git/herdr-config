@@ -261,9 +261,7 @@
           ],
           "divider": {
             "width": 1,
-            "color": "border",
-            "hover": "accent",
-            "active": "accent"
+            "color": "border"
           }
         },
         {
@@ -382,7 +380,7 @@
                         }
                       },
                       "size": {
-                        "weight": 1.15
+                        "weight": 1.454247236251831
                       },
                       "min": 120,
                       "background": "background",
@@ -398,7 +396,7 @@
                         }
                       },
                       "size": {
-                        "weight": 1.1520272493362427
+                        "weight": 1.077282190322876
                       },
                       "min": 120,
                       "background": "background",
@@ -414,49 +412,15 @@
                         }
                       },
                       "size": {
-                        "weight": 0.9
+                        "weight": 0.6545064449310303
                       },
                       "min": 120,
-                      "background": "background",
-                      "radius": 11
-                    },
-                    {
-                      "id": "p-changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes-grip",
-                        "props": {
-                          "bare": true
-                        }
-                      },
-                      "size": {
-                        "weight": 1
-                      },
-                      "min": 120,
-                      "hidden": true,
-                      "background": "background",
-                      "radius": 11
-                    },
-                    {
-                      "id": "p-prs",
-                      "type": "block",
-                      "content": {
-                        "mod": "open-prs",
-                        "props": {
-                          "bare": true
-                        }
-                      },
-                      "size": {
-                        "weight": 0.81396484375
-                      },
-                      "min": 120,
-                      "hidden": true,
                       "background": "background",
                       "radius": 11
                     }
                   ],
                   "size": {
-                    "px": 326
+                    "px": 332
                   },
                   "min": 280,
                   "max": 900,
@@ -464,9 +428,7 @@
                   "gap": 8,
                   "divider": {
                     "width": 2,
-                    "color": "#00000000",
-                    "hover": "accent",
-                    "active": "accent"
+                    "color": "#00000000"
                   }
                 }
               ],
@@ -496,6 +458,7 @@
       "resizable": false
     }
   ],
+  "title": "Herdr logos",
   "background": "chrome",
   "theme": {
     "light": "paper",

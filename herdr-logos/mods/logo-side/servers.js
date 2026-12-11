@@ -161,7 +161,7 @@ export class ServerList {
   rows(t, narrow) {
     if (!this.list.length) return null;
     const focusedTerminal = panes().find((p) => p.focused)?.terminal;
-    const items = this.list.map((s, i) => {
+    const items = this.list.map((s) => {
       const mark = spaceMark(this.logos.of({ machine: null }, s.cwd), this.name(s), t, t.ansi2, narrow ? 18 : 16);
       const on = s.terminal === focusedTerminal;
       const url = `http://localhost:${s.ports[0]}`;
@@ -169,15 +169,14 @@ export class ServerList {
       if (narrow) return h_flex().id(`server-${s.key}`).h(30).flex_none().justify_center().items_center().rounded(6)
         .hover((st) => st.bg(t.hover)).cursor_pointer().tooltip(`${this.name(s)} · ${s.tool} · ${ports}`)
         .on_click(() => this.go(s)).child(mark);
-      return h_flex().id(`server-${s.key}`).h(38).flex_none().px(8).gap(9).items_center()
-        .when(i === 0, (el) => el.rounded_t(7)).when(i === this.list.length - 1, (el) => el.rounded_b(7))
+      return h_flex().id(`server-${s.key}`).h(38).flex_none().px(8).gap(9).items_center().rounded(7)
         .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
         .cursor_pointer().on_click(() => this.go(s))
         .child(mark)
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().text_size(13).text_color(on ? t.foreground : t.muted).child(this.name(s)))
           .child(h_flex().gap(5).text_size(11.5).text_color(t.dim).min_w(0)
-            .child(div().flex_none().text_color(s.docker ? t.ansi4 : t.ansi2).child(s.docker ? `${s.tool} · docker` : s.tool))
+            .child(div().flex_none().child(s.docker ? `${s.tool} · docker` : s.tool))
             .child(div().min_w(0).truncate().child(ports))))
         .child(div().id(`server-open-${s.key}`).flex_none().size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(`Open ${url}`).accessibility_label(`Open ${url}`)

@@ -10,6 +10,8 @@ files open as editable tabs.
 | --- | --- |
 | ![A Markdown file open in the block editor](screenshots/markdown.png) | ![An agent waiting for permission](screenshots/needs-you.png) |
 | Files open as tabs: code editor, Notion-style Markdown, images, PDF, CSV, SQLite, archives, fonts, video | An agent that needs you is flagged in the sidebar, on its space and tab, and with a banner |
+| ![The Changes view: commit box, unstaged files and the branch graph](screenshots/changes.png) | ![An image diff, swiping between the old and new icon](screenshots/image-diff.png) |
+| Changes: commit, stage, stash, and a graph of the branches | Image diffs: side by side, a swipe slider, a fade, or a heat map of what changed |
 
 ![The custom Settings screen](screenshots/settings.png)
 
@@ -26,26 +28,35 @@ The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`
 - **Tab row** (`logo-tabs`): program icons, live agent titles, status marks, overflow chips, panel toggles.
   Closing a tab with unsaved edits or a running program asks first.
 - **Side panels**, stackable and reorderable by dragging their grip:
-  - **Files**, with three modes in its header:
+  - **Files**, with four modes in its header:
     - Files: an explorer coloured the way VS Code colours Git state (modified, untracked, staged, conflicted,
-      gitignored), with new, rename, duplicate, delete, move by dragging and a right-click menu.
-    - Changes: Source Control with a commit box, staged/unstaged/merge groups, per-file and per-hunk staging,
-      stashes, and the branch with pull/push/publish.
+      gitignored), with new, rename (Enter or F2), duplicate, delete, move by dragging (with Undo), keyboard
+      navigation and a right-click menu.
+    - Changes: a commit box, Conflicts/Staged/Unstaged groups, per-file and per-hunk staging, stashes,
+      merge and rebase continue/abort, the branch with pull/push/publish, and a graph of the current branch
+      or all branches.
     - Search: ripgrep across the project.
+    - PRs: the repo's open pull requests (`gh`), yours first, with review state and checks; check one out
+      or copy its link.
   - ⌘P opens Quick Open, ⌘⇧F Search, ⌃⇧G Changes, ⌘⇧E the explorer.
-  - Open PRs (`gh`)
   - Accounts: Claude Code, Codex and Antigravity usage from `ccswap list --json`
   - Nutrition: today's calories and macros from my
     [meal tracker bot](https://github.com/hexxt-git/meal-tracking-bot)'s read-only API
 - **File tabs** (`viewer`, `video-bar`): code editor, Markdown block editor, images, PDF, CSV/TSV and xlsx
   tables, JSON/YAML/plist trees, SQLite, archives, fonts, hex, diffs, Office documents, audio, and video
   drawn in a terminal with a floating control bar.
-  - Git in the code editor: the status bar shows who last changed the cursor's line and steps through the
-    file's changes; the tab switches between Edit, Diff, Blame, History and Merge (for conflicts). ⌃G goes to
-    a line. Diff and commit tabs show changes side by side or unified.
-- **Look**: themes `hexxt-theme` and `hexxt-ayu`, frameless dark menus (`my-menu`, `my-new-menu`), toasts
-  (`my-toast`), confirm card (`my-confirm`) and Settings (`my-settings`), with a deeper backdrop
-  behind dialogs (`my-scrim`).
+  - Git in the code editor: a strip beside the text marks changed lines; the status bar shows who last
+    changed the cursor's line and steps through the file's changes; the tab switches between Edit, Diff,
+    Blame, History and Merge (for conflicts). ⌃G goes to a line. Word wrap is on by default.
+  - Diff and commit tabs show changes side by side or unified, with syntax highlighting.
+  - Image diffs (PNG, JPEG, SVG and anything else macOS reads) show both versions side by side, a swipe
+    slider, a fade, or a heat map with how much changed. An SVG can also show its source diff.
+- **Go to** (⌘O, `my-picker`): every space and tab, named after what its agent is doing.
+- **Command palette** (⌘⇧P, `my-palette`) with this layout's shortcuts.
+- **Look**: themes `hexxt-theme` and `hexxt-ayu`, and the same near-black card for every menu and dialog:
+  menus (`my-menu`, `my-new-menu`), toasts (`my-toast`), confirm (`my-confirm`), rename (`my-prompt`),
+  new worktree (`my-worktree`), add machine (`my-machine-add`) and Settings (`my-settings`), with a deeper
+  backdrop behind dialogs (`my-scrim`).
 
 Also here:
 
@@ -64,14 +75,41 @@ Also here:
 
 Optional:
 
-- `brew install ffmpeg poppler gh` for video, audio, PDFs and the PRs panel.
-- The Accounts panel needs `~/.local/bin/ccswap`.
-- The Nutrition panel needs `~/.config/meal-tracker/api.json` with `{ "url": "…/api", "key": "…" }`.
-  Get both from the bot's Settings → API access.
+- `brew install ffmpeg poppler gh` for video, audio, PDFs and the PRs mode. For PRs, also run
+  `gh auth login` once.
+- The Xcode command line tools (`xcode-select --install`): font previews and image diffs compile a small
+  Swift helper on first use.
+
+The side panels that read your own data say "Not set up" until you do this:
+
+- **Accounts** runs `~/.local/bin/ccswap list --json`. Install ccswap there, or hide the panel with its
+  toggle in the tab row.
+- **Nutrition** reads `~/.config/meal-tracker/api.json`:
+
+  ```json
+  { "url": "https://…/telegram-webhook/api", "key": "mt_…" }
+  ```
+
+  Both come from the meal tracker bot's Settings → API access. Until the file exists the panel shows how
+  to set it up, with a Check again button.
+
 - Claude skill: copy `claude-skills/herdr-maintain/` to `~/.claude/skills/herdr-maintain/`.
 - VS Code: copy `vscode/graphite-deep-themes/` to `~/.vscode/extensions/local.graphite-deep-0.0.1/`.
 
 Built for macOS. `gpui-kit.d.ts` is left out of the mods; Herdr writes it to `~/.config/herdr-app/`.
+
+## Tests and checks
+
+```sh
+npm install      # ESLint, once
+npm test         # every *.test.mjs under herdr-logos/mods
+npm run lint     # undefined names and unused imports
+npm run check    # herdr-app check on every mod (needs Herdr installed)
+```
+
+Tests run the mods' own files under Node: `tools/register.mjs` stands in for Herdr's modules (`herdr`,
+`gpui-kit`, `gpui-base`), so a test can draw a view and read back what it shows. The stand-in also fails a
+style call without a value (`flex_shrink()`), which Herdr only rejects when it draws.
 
 ## Screenshots
 

@@ -2,9 +2,9 @@
 
 A dark, borderless take on Herdr's main layout where every space shows its project's logo. The
 sidebar lists spaces grouped by folder, with agents and the dev servers your terminals started
-underneath. On the right sits a stack of side panels: Files, Changes, open PRs, Claude/Codex
-account usage, and a nutrition tracker. Clicking a file opens it in a tab: a code editor, a Notion-style
-Markdown editor, or a viewer for images, PDFs, tables, archives, fonts, SQLite and video.
+underneath. On the right sits a stack of side panels: Files (with Changes, Search and PRs modes),
+Claude/Codex account usage, and a nutrition tracker. Clicking a file opens it in a tab: a code editor, a
+Notion-style Markdown editor, or a viewer for images, PDFs, tables, archives, fonts, SQLite and video.
 
 ![herdr-logos](preview.png)
 
@@ -36,9 +36,12 @@ Left to right:
 
 Theme `hexxt-theme`: background `#0f0f0f`, chrome `#0a0a0a`, foreground `#fafafa`, accent `#407ed6`,
 borders `#ffffff18`. `hexxt-ayu` is the same structure in Ayu Dark colours. Light appearance uses `paper`.
-Menus, toasts, the confirm card and Settings are near-black cards (`#050505`, `#ffffff22` hairline, 14 px
-corners for menus, 20 px for cards) drawn without Herdr's frame. Settings and the confirm card dim the
-app behind them more than Herdr's own backdrop does.
+Every menu and dialog is the same near-black card (`#050505`, `#ffffff12` hairline, 14 px corners for
+menus, 20 px for dialogs) drawn without Herdr's frame: menus, toasts, confirm, rename, the palette, Go to,
+Quick Open, the branch picker, new worktree, add machine and Settings. Inside them, fields are borderless
+(`#ffffff0f`, `#ffffff12` when focused), rows hover at `#ffffff0f` and select at `#ffffff12`, and the accent
+colour is not used: status colours only mark status. Settings and the confirm card dim the app behind them
+more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr's pane splits don't.
 
 ## How it behaves
 
@@ -51,15 +54,28 @@ app behind them more than Herdr's own backdrop does.
   logo (choose a file, letter tile, project logo, edit the settings file) and close.
 - **Logos** come from `space-logos.json` (folder → image or `"none"`), then `.herdr/logo.svg|png`, then the
   repo's best favicon/icon/logo, then a letter tile. The file is re-read every 2 s.
-- **Tabs**: drag to reorder, double-click to rename, the mouse wheel steps through them. New tabs go last.
-  Closing a tab with unsaved file edits or a running program asks first, also on ⌘W.
-- **Side panels**: toggled from the tab row. Drag a panel's top-centre grip onto another to swap them.
-  Files follows the focused pane's folder and marks git changes. Changes lists uncommitted files with a
-  diff and a commit box. PRs runs `gh pr list`. Accounts reads `ccswap list --json` (click an account,
-  then Switch). Nutrition reads the meal tracker's API, by day or week.
+- **Tabs**: drag to reorder, double-click or F2 to rename (⇧F2 renames the space), the mouse wheel steps
+  through them. New tabs go last. Closing a tab with unsaved file edits or a running program asks first,
+  also on ⌘W and on ⌃D in Go to.
+- **Side panels**: toggled from the tab row or the palette. Drag a panel's top-centre grip onto another to
+  swap them. Files follows the focused pane's folder and marks git changes; its modes:
+  - Files: the explorer. Enter or F2 renames, Space previews, ⌘↓ opens, ⌘⌫ deletes, dragging moves (Undo
+    in the toast).
+  - Changes: commit box (⌘↩), Conflicts / Staged / Unstaged, stashes, the graph (current branch or all),
+    merge/rebase continue and abort. "Commit N files" stages everything first when nothing is staged.
+  - Search: ripgrep, with include/exclude globs.
+  - PRs: `gh pr list`, refreshed every two minutes; the current branch's PR first.
+  Accounts reads `ccswap list --json` (click an account, then Switch). Nutrition reads the meal tracker's
+  API, by day or week. Both say "Not set up" when their tool or file is missing.
 - **File tabs**: one click opens a temporary (italic) tab, replaced by the next click; a double-click or
   an edit keeps it. ⌘S saves. Video plays in a terminal tab with a floating control bar.
-- ⌘B folds the sidebar (bold in Markdown). ⌘, opens the custom Settings.
+  - Code: word wrap by default, a change strip beside the text, Edit / Diff / Blame / History / Merge.
+  - Diffs: side by side or unified, syntax-highlighted (Prism), long ones virtualised; per-hunk stage and
+    unstage.
+  - Image diffs: 2-up, Swipe, Fade or Heat (1–4 or Tab to switch, ←/→ move the slider); the status bar says
+    how much changed. An SVG's Source button shows its text diff.
+- ⌘P Quick Open, ⌘O Go to (spaces and tabs), ⌘⇧P the palette, ⌘B folds the sidebar (bold in Markdown),
+  ⌘, opens the custom Settings.
 
 ## Built from
 
@@ -68,28 +84,38 @@ app behind them more than Herdr's own backdrop does.
   `props.part`) and `work` column (`tabs` = `logo-tabs`, `work-body` row of `sheet-left-margin`, `sheet`,
   `sheet-right-margin`, then `work-bottom`). `sheet` holds `main` (tab block, header `sheet-pane`, floating
   `video-bar`) and the `panel` column (`p-files` `files-grip`, `p-ccswap` `ccswap-watch`, `p-meals` `meals`,
-  `p-changes` `changes-grip`, `p-prs` `open-prs`, each `props.bare`). Root sets `terminal_menu: my-menu`,
-  `toast: my-toast`, `titlebar: none`. Layout options: pane gaps, sidebar button, space marks, helpers.
+  each `props.bare`). Root sets `terminal_menu: my-menu`, `toast: my-toast`, `titlebar: none`. Layout
+  options: pane gaps, sidebar button, space marks, helpers. `preview` is `layouts/herdr-logos.png`.
 - Mods:
   - `logo-side` (clone of `sheet-side`): `spaces.js`, `agents.js`, `servers.js` + pure `detect.js`
-    (tested by `detect.test.mjs`), `logos.js`, `menus.js`, `sidebar.js`.
-  - `logo-tabs`: tab row, panel toggles and order (`panels.open` in its store), `logo-tabs.close` and
-    `logo-tabs.sidebar` key commands.
-  - `files-grip`, `changes-grip`, `open-prs`, `ccswap-watch`, `meals`: side panels sharing `grip.js`
-    (shared state `panel.drag` / `panel.swap`).
+    (tested by `detect.test.mjs`), `logos.js`, `menus.js` (space, sort and logo menus), `sidebar.js`. It
+    shares each space's logo in `space.logos` for Go to.
+  - `logo-tabs`: tab row, panel toggles and order (`panels.open` in its store), and the key commands
+    `logo-tabs.close`, `.sidebar`, `.rename`, `.rename-space`, `.explorer`, `.search`, `.scm`, `.prs`,
+    `.panel-<id>`.
+  - `files-grip`: the Files panel (`main.js`) with `scm.js` (Changes), `graph.js`, `search.js`, `prs.js`,
+    `quick.js` (⌘P), `branches.js`, `menu.js`, and pure `git.js`. Git writes from it and from the viewer go
+    through one per-repository queue (`globalThis[Symbol.for("herdr.gitQueue.v2")]`).
+  - `files-grip`, `ccswap-watch`, `meals`: side panels sharing `grip.js` (shared state `panel.drag` /
+    `panel.swap`).
   - `viewer` (file tabs, one kind per file type) and `video-bar`, talking to `viewer/herdr-video`
-    through `viewer/.state/video/<terminal>.json` and a FIFO.
-  - `my-toast`, `my-confirm`, `my-menu`, `my-new-menu`, `my-settings` (a copy of Herdr's settings screen).
+    through `viewer/.state/video/<terminal>.json` and a FIFO. Git views live in `textgit.js` and
+    `gitkinds.js`, image diffs in `imagediff.js` + `image-diff.swift`, syntax colours in `syntax.js` +
+    vendored `prism.js`.
+  - `my-picker` (⌘O) and `my-palette` (⌘⇧P): copies of Herdr's picker and palette, drawn as the card.
+  - `my-toast`, `my-confirm`, `my-prompt`, `my-menu`, `my-new-menu`, `my-worktree`, `my-machine-add`,
+    `my-settings` (copies of Herdr's dialogs and settings screen, drawn as the card). Each reopens itself
+    frameless if something opens it with Herdr's frame.
   - `my-scrim`: a 32% black frameless window under Settings and the confirm card, deepening Herdr's
     dialog backdrop. The dialog sets shared `scrim.token`, passes it in props and clears it on close;
     a scrim whose token is stale closes itself.
-- Shipped mods it reuses: `sheet-pane`, `worktree`, `machine-add`, `agents` (sort menu), icons from
-  `workspace-chrome`, `pane`, `tabs`, `files`, `changes`.
-- `keys.json`: ⌘W and ⌘B for this layout, ⌘S/⌘B in the viewer, ⌘, for Settings.
-  `programs.json`: names the video player "Video".
-- Programs it runs: `git`, `lsof`, `ps`, `find`, `sips`, `open`; optionally `gh` (PRs), `docker`
+- Shipped mods it reuses: `sheet-pane`, icons from `workspace-chrome`, `pane`, `tabs`, `files`.
+- `keys.json`: for this layout ⌘W, ⌘B, ⌘P, ⌘O, ⌘⇧E/F, ⌃⇧G, F2, ⇧F2; ⌘S/⌘B/⌃G in the viewer; ⌘⇧P
+  the palette; ⌘, Settings. `programs.json`: names the video player "Video".
+- Programs it runs: `git`, `rg`, `lsof`, `ps`, `find`, `sips`, `open`; optionally `gh` (PRs), `docker`
   (Servers), `~/.local/bin/ccswap` (Accounts), `ffmpeg`/`ffprobe`/`ffplay` (audio, video), `pdftoppm`/
-  `pdfinfo`/`pdftotext` (PDF), `bsdtar` (archives), `sqlite3`, `textutil`, `swiftc` (font previews).
+  `pdfinfo`/`pdftotext` (PDF), `bsdtar` (archives), `sqlite3`, `textutil`, `swiftc` (font previews,
+  image diffs).
 
 ## Watch out
 
@@ -108,7 +134,15 @@ app behind them more than Herdr's own backdrop does.
 - Herdr's own toast frame can't move: `my-toast` closes it and reopens the notification as a frameless
   window, measuring the screen first. Menus and Settings reopen themselves frameless the same way.
 - Virtual-list rows can't hold handlers, long synchronous JS gets stopped (yield with `cx.sleep(1)`),
-  and saving a mod file reloads it without `close()`: the viewer restarts its timers from `render`.
+  and saving a mod file reloads it without `close()`: the viewer restarts its timers from `render`. A
+  reload can strand other mods' timers (the sidebar stops loading logos and git state): restart Herdr.
+- An event handler's `cx` dies when it returns: work after an `await` runs in `cx.spawn(async cx => …)`.
+- A picture shown for the first time paints a frame or seconds later, with nothing to say when: views
+  that show new pictures keep redrawing for a while (`repaintNewIcons`, `pictureAdded`).
+- Style calls such as `flex_shrink()` need a value; Herdr's load check doesn't draw, so only drawing
+  finds a missing one (the test stand-in fails on it).
+- `my-picker`, `my-palette`, `my-worktree`, `my-machine-add` and `my-settings` are copies of shipped mods:
+  diff them against the originals after a Herdr update.
 - Herdr drops a Kitty image as wide as the terminal, so the video player keeps a column free each side.
 
 ## Done when
@@ -122,4 +156,6 @@ app behind them more than Herdr's own backdrop does.
 - `python3 -m http.server 5173` in a Herdr terminal appears under Servers as `http.server :5173`.
 - Clicking a Markdown file in Files opens an italic tab with the block editor; typing un-italicises it,
   and ⌘W then asks before discarding.
-- `node mods/logo-side/detect.test.mjs` passes.
+- From the repo root, `npm test`, `npm run lint` and `npm run check` pass.
+- Changing an image in a repo and clicking it in Changes opens a diff tab with the two versions, a swipe
+  slider, and the share of pixels that changed.

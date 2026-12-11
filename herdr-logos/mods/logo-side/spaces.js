@@ -8,10 +8,20 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, pickFiles, notify, home } from "herdr";
 import { Logos } from "./logos.js";
 
+// A picture drawn for the first time paints a frame or two late, with nothing to say when: the sidebar
+// redraws shortly after a new logo appears (or it can stay blank until something else redraws).
+const shownMarks = new Set();
+let freshMark = false;
+export function repaintNewMarks(cx) {
+  if (!freshMark) { cx.timer.after(80, cx => { if (freshMark) cx.notify(); }); return; }
+  freshMark = false;
+  for (const ms of [120, 450, 900, 2000, 4000]) cx.timer.after(ms, cx => cx.notify());
+}
+
 // A space's mark: its logo, else a quiet tile: a faint square with a thin border and
 // the first letter or digit of the space's name in its color ("~" for home).
 export function spaceMark(mark, name, t, color, size) {
-  if (mark?.image) return image(mark.image).size(size).rounded(4).flex_none();
+  if (mark?.image) { if (!shownMarks.has(mark.image)) { shownMarks.add(mark.image); freshMark = true; } return image(mark.image).size(size).rounded(4).flex_none(); }
   if (lettersOn()) return letterMark(name === "~" ? "~" : name, color, size, size * 0.62);
   const label = ([...name.replace(/[^\p{L}\p{N}~]/gu, "")][0] ?? "?").toUpperCase();
   return h_flex().size(size).flex_none().rounded(4).items_center().justify_center()
@@ -535,7 +545,7 @@ export class SpaceList {
         })
         .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
           .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
-          .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); })
+          .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "my-machine-add", kind: "dialog", frame: "none", width: 560, props: { frameless: true } }); })
           .accessibility_label("Agents stop when you disconnect").child(svg("mods/logo-side/triangle-alert.svg").size(13))))
         .when(!collapsed, el => el.child(icon))
         .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
@@ -614,8 +624,6 @@ export class SpaceList {
 
   row({ w, i, g, tree }, t, fill, fromIndex, sp) {
     const on = w.active;
-    const emoji = EMOJI.exec(w.name)?.[0];
-    const letters = lettersOn();
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -628,7 +636,7 @@ export class SpaceList {
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
-        div().absolute().left(0).right(0).h(2).bg(t.accent)
+        div().absolute().left(0).right(0).h(2).bg(t.muted)
           .when(fromIndex < i, line => line.bottom(0))
           .when(fromIndex > i, line => line.top(0)),
       ))
@@ -673,7 +681,6 @@ export class SpaceList {
   }
 
   compact({ w }, t, fill) {
-    const emoji = EMOJI.exec(w.name)?.[0];
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
@@ -720,6 +727,10 @@ export class SpaceList {
     this.colorOf = colors;
     const ps = panes();
     this.logoOf = Object.fromEntries(sp.map(s => [s.id, this.logos.of(s, place(s, ps))]));
+    // ⌘O draws the same logos.
+    const images = Object.fromEntries(Object.entries(this.logoOf).filter(([, m]) => m?.image).map(([id, m]) => [id, m.image]));
+    const key = JSON.stringify(images);
+    if (key !== this.sharedLogos) { this.sharedLogos = key; setShared("space.logos", images); }
     return this.grouped(t, collapsed, sp, ms, colors);
   }
 

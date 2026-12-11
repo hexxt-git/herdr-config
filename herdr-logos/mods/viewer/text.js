@@ -1,9 +1,11 @@
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import { exec, readTextFile, writeTextFile, theme, settings, window, notify } from "herdr";
 import { extOf, baseName, fmtBytes, markDirty, pin, chip, toggle, message, sep, unsaved, TREEABLE } from "./util.js";
 import { languageFor } from "./lang.js";
 import { viewSwitch } from "./data.js";
+import { FileGit, GotoLine } from "./textgit.js";
+import { offsetOf } from "./gitparse.js";
 
 const LIMIT = 1024 * 1024;
 
@@ -20,6 +22,20 @@ export class TextKind {
     this.ext = extOf(v.path);
     this.wrap = null;
     this.dirty = false;
+    // edit, or a Git view in place of the editor: diff, blame, history, merge.
+    this.gitMode = ["diff", "blame", "history", "merge"].includes(v.props?.mode) ? v.props.mode : "edit";
+    this.pendingGoto = v.props?.goto ?? null;
+    this.git = new FileGit(this);
+    this.gotoBar = new GotoLine(this);
+  }
+
+  // Puts the cursor on a line (and selects `len` characters from `col`); the editor scrolls to it.
+  goto(line, col = 1, len = 0) {
+    if (!this.state) { this.pendingGoto = { line, col, len }; return; }
+    if (this.gitMode !== "edit") this.gitMode = "edit";
+    const text = this.currentText(), start = offsetOf(text, line, col);
+    this.state.set_selected_range({ start, end: Math.min(text.length, start + len) });
+    this.state.focus();
   }
 
   async stamp() {
@@ -60,6 +76,13 @@ export class TextKind {
         if (draft) localStorage.removeItem("draft");
         this.makeState(text);
       }
+      if (this.pendingGoto) {
+        const g = this.pendingGoto;
+        this.pendingGoto = null;
+        // The editor lays out on its first frame; a cursor set before that doesn't scroll it.
+        cx.timer.after(80, cx => { this.goto(g.line, g.col, g.len); cx.notify(); });
+      }
+      cx.spawn(async cx => this.git.start(cx));
     } catch (e) {
       if (/UTF-8/i.test(String(e?.message ?? e))) { this.binary = true; this.v.switchKind("hex", cx); return; }
       this.error = String(e?.message ?? e);
@@ -71,7 +94,7 @@ export class TextKind {
   makeState(text) {
     const t = theme(), s = settings(), indent = indentOf(text);
     [this.lang, this.langName] = languageFor(this.v.path, text);
-    this.wrap ??= this.lang === "txt";
+    this.wrap ??= true;
     this.state?.release();
     this.state = EditorState.new({
       language: this.lang, value: text, readonly: Boolean(this.readonly),
@@ -129,6 +152,10 @@ export class TextKind {
 
   key(e, cx) {
     const k = e.keystroke;
+    if (this.gitMode !== "edit") {
+      if (e.key === "escape") { cx.stop_propagation(); this.git.setMode("edit", cx); }
+      return;
+    }
     if (k === "cmd-z" || k === "cmd-shift-z" || k === "cmd-y") {
       cx.stop_propagation();
       this.undo(cx, k !== "cmd-z");
@@ -155,6 +182,7 @@ export class TextKind {
       if (dirty) pin(this.v.path);
     }
     this.keepDraft(cx);
+    this.git.edited(cx);
     cx.notify();
   }
 
@@ -177,7 +205,13 @@ export class TextKind {
   // From the view's clock. Every 2.5 s it polls the file's mtime: a clean buffer follows the disk,
   // a dirty one offers a choice.
   tick(cx, n, shown) {
-    if (!shown || n % 10 || this.v.on || !this.state || window()?.active === false || this.saving || this.checking) return false;
+    const moved = shown && this.gitMode === "edit" && this.git.tick(cx);
+    // Git state also changes without the file changing (a commit, a stage): look again every 5 s.
+    if (shown && n % 20 === 0 && this.git.repo && window()?.active !== false && !this.gitChecking) {
+      this.gitChecking = true;
+      cx.spawn(async cx => { try { await this.git.refresh(cx); } finally { this.gitChecking = false; } });
+    }
+    if (!shown || n % 10 || this.v.on || !this.state || window()?.active === false || this.saving || this.checking) return moved;
     this.checking = true;
     cx.spawn(async cx => {
       try {
@@ -189,12 +223,14 @@ export class TextKind {
         if (this.dirty) { this.conflict = text; cx.notify(); return; }
         this.saved = text;
         this.replaceText(text);
+        this.git.scanConflicts();
+        await this.git.refresh(cx);
         cx.notify();
       } finally {
         this.checking = false;
       }
     });
-    return false;
+    return moved;
   }
 
   reload(cx) {
@@ -225,6 +261,7 @@ export class TextKind {
       markDirty(this.v.path, false);
       localStorage.removeItem("draft");
       this.mtime = await this.stamp();
+      cx.spawn(async cx => this.git.refresh(cx));
     } catch (e) {
       const disk = await readTextFile(this.v.path).catch(() => null);
       if (disk !== null && disk !== this.saved) this.conflict = disk;
@@ -237,10 +274,16 @@ export class TextKind {
 
   command(c, cx) {
     if (c === "save") this.save(cx);
+    else if (c === "goto-line" && this.state) { if (this.gitMode !== "edit") this.git.setMode("edit", cx); this.gotoBar.open(cx); }
   }
 
   focusTarget() {
-    return this.state;
+    return this.gitMode === "edit" ? this.state : null;
+  }
+
+  // A hunk was staged or reverted from the Diff view.
+  gitChanged(cx) {
+    cx.spawn(async cx => this.git.refresh(cx));
   }
 
   // Not called when the mod reloads in place, so drafts only end with the tab.
@@ -255,10 +298,24 @@ export class TextKind {
     if (this.error) return message(t, "Can't open this file", this.error);
     if (!this.state) return message(t, "Loading…");
     const s = settings();
-    const content = Editor.new(this.state).font_family(s.font_family).text_size(s.font_size).size_full();
+    const gitView = this.gitMode !== "edit" && this.git.repo ? this.git.body(t, this.v.size) : null;
+    const editor = Editor.new(this.state).font_family(s.font_family).text_size(s.font_size).size_full();
+    const banners = (this.conflict ? 32 : 0) + (this.git.conflicts.length ? 30 : 0);
+    const content = gitView ?? (this.git.repo?.tracked
+      ? h_flex().size_full().child(div().flex_1().min_w(0).h_full().child(editor)).child(this.git.strip(t, this.v.size.height - banners, this.v.size.width))
+      : editor);
     return v_flex().size_full()
       .when(Boolean(this.conflict), el => el.child(this.conflictBanner(t)))
-      .child(div().flex_1().min_h(0).child(content));
+      .when(!gitView && this.git.conflicts.length > 0, el => el.child(this.mergeBanner(t)))
+      .child(div().relative().flex_1().min_h(0).child(content).when(!gitView, el => el.children([this.gotoBar.render(t)].filter(Boolean))));
+  }
+
+  mergeBanner(t) {
+    const n = this.git.conflicts.length;
+    return h_flex().h(30).flex_none().px(12).gap(10).items_center().bg(t.raised).border_b(1).border_color(t.border).text_size(12)
+      .child(div().size(6).rounded(3).bg(t.ansi1))
+      .child(div().flex_1().text_color(t.foreground).child(`${n} merge conflict${n === 1 ? "" : "s"} in this file`))
+      .child(chip(t, "merge-open", "Resolve…", cx => this.git.setMode("merge", cx)));
   }
 
   conflictBanner(t) {
@@ -279,15 +336,17 @@ export class TextKind {
 
   status(t) {
     const left = [div().child(this.langName ?? languageFor(this.v.path)[1])];
-    if (this.state) left.push(div().child(`${this.lines.toLocaleString()} lines`));
-    if (this.bytes != null) left.push(div().child(fmtBytes(this.bytes)));
+    // Line count and size are the first to go when the bar is narrow (the right side never shrinks).
+    if (this.state) left.push(div().flex_shrink(1).min_w(0).truncate().child(`${this.lines.toLocaleString()} lines`));
+    if (this.bytes != null) left.push(div().flex_shrink(1).min_w(0).truncate().child(fmtBytes(this.bytes)));
     if (this.readonly) left.push(div().text_color(t.muted).child(this.readonly));
-    else if (this.state) left.push(this.dirty
-      ? unsaved(t)
-      : div().child("Saved"));
+    else if (this.state && this.dirty) left.push(unsaved(t));
     const right = [];
-    if (this.state) right.push(this.wrapToggle(t), sep(t));
-    if (this.state && TREEABLE.includes(this.ext) && !this.dirty) right.push(viewSwitch(t, "text", this.v), sep(t));
+    if (this.gitMode === "diff") right.push(...this.git.diffStatus(t));
+    else right.push(...this.git.statusItems(t));
+    if (this.state && this.gitMode === "edit") right.push(this.wrapToggle(t), sep(t));
+    if (this.state && this.gitMode === "edit" && TREEABLE.includes(this.ext) && !this.dirty) right.push(viewSwitch(t, "text", this.v), sep(t));
+    if (this.state) right.push(...this.git.modeSwitch(t));
     return { left, right };
   }
 }

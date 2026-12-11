@@ -1,6 +1,6 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, checking, run, nextCommand, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, checking, run, nextCommand, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -37,7 +37,14 @@ function mix(background, foreground, weight) {
   }).join("");
 }
 
-const PANELS = ["files", "changes", "prs", "ccswap", "meals"];
+// Source Control is a mode of the Files panel.
+const PANELS = ["files", "ccswap", "meals"];
+
+// Herdr's own rename prompt doesn't match the rest: ask in my-prompt, which runs tab.rename with the name.
+function renameTab(tab) {
+  openOverlay({ mod: "my-prompt", kind: "dialog", frame: "none", width: 380, height: 150,
+    props: { title: "Rename tab", value: tab.name ?? "", command: { name: "tab.rename", args: { id: tab.id } } } });
+}
 
 // The panels turned on, in stack order (top first).
 function readOpen() {
@@ -67,6 +74,29 @@ export default class Tabs extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "sidebar") { toggleSidebar(); cx.notify(); continue; }
+        // ⌘⇧E, ⌘⇧F, ⌃⇧G: the Files panel in that mode, opened if it's off.
+        if (c === "explorer" || c === "search" || c === "scm" || c === "prs") {
+          if (!this.open.includes("files")) this.toggle("files");
+          setShared("files.show", { mode: { explorer: "files", scm: "changes", search: "search", prs: "prs" }[c], n: Date.now() });
+          cx.notify();
+          continue;
+        }
+        // F2, the tab's double click and its menu: rename the shown tab (or tab.rename-request's) in my-prompt.
+        if (c === "rename") {
+          const id = shared("tab.rename-request") ?? spaces().find(s => s.active)?.tabs.find(tab => tab.active)?.id;
+          setShared("tab.rename-request", null);
+          const tab = spaces().flatMap(s => s.tabs).find(tab => tab.id === id);
+          if (tab) renameTab(tab);
+          continue;
+        }
+        // From the palette: show or hide a side panel.
+        if (c.startsWith("panel-") && PANELS.includes(c.slice(6))) { this.toggle(c.slice(6)); cx.notify(); continue; }
+        if (c === "rename-space") {
+          const space = spaces().find(s => s.active);
+          if (space) openOverlay({ mod: "my-prompt", kind: "dialog", frame: "none", width: 380, height: 150,
+            props: { title: "Rename space", value: space.name ?? "", command: { name: "space.rename", args: { id: space.id } } } });
+          continue;
+        }
         if (c !== "close") continue;
         const id = shared("tab.close-request") ?? spaces().find(s => s.active)?.tabs.find(tab => tab.active)?.id;
         setShared("tab.close-request", null);
@@ -228,7 +258,7 @@ export default class Tabs extends View {
     const pick = tab => { close(); run("tab.select", { id: tab.id }); };
     // Near-black panel with hairlines in dark appearances; light ones take the theme's own colours.
     const l = settings().dark
-      ? { panel: "#050505", line: "#ffffff22", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5" }
+      ? { panel: "#050505", line: "#ffffff12", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5" }
       : { panel: t.popover, line: t.border, selected: t.selected, hover: t.hover, text: t.foreground };
     return v_flex().id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg().text_size(12.8)
       .when(tabs.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll))
@@ -275,6 +305,7 @@ export default class Tabs extends View {
     if (file && (shared("viewer.dirty") ?? {})[file.path]) {
       return openOverlay({ mod: "my-confirm", kind: "dialog", frame: "none", width: 420, height: 150, props: {
         title: "Discard unsaved changes?",
+        program: { icon: "mods/files-grip/i/undo-2.svg", tint: true },
         detail: `${file.path.split("/").pop()} has edits that aren't saved. Closing the tab loses them.`,
         command: { name: "tab.close", args: { id: c.id, confirmed: true } },
       } });
@@ -316,7 +347,7 @@ export default class Tabs extends View {
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "prs", "ccswap", "meals"];
+    const enabled = [...(shared("workspace.panels") ?? ["files"]).filter(id => PANELS.includes(id)), "ccswap", "meals"];
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
@@ -327,8 +358,8 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
-    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0) + (enabled.includes("prs") ? 58 : 0) + (enabled.includes("ccswap") ? 92 : 0) + (enabled.includes("meals") ? 90 : 0) + 12;
-    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes" || panel === "prs" || panel === "ccswap" || panel === "meals").length * 44;
+    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("ccswap") ? 92 : 0) + (enabled.includes("meals") ? 90 : 0) + 12;
+    const iconWidths = enabled.filter(panel => PANELS.includes(panel)).length * 44;
     const panelLabels = tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
@@ -351,7 +382,7 @@ export default class Tabs extends View {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;
       const name = label(c, lead);
-      const file = files[c.id], dirty = Boolean(file && unsaved[file.path]);
+      const file = files[c.id], dirty = Boolean(file && !file.view && unsaved[file.path]);
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const squeeze = c.active && narrowTab;
@@ -365,7 +396,7 @@ export default class Tabs extends View {
           this.pressed = c.id;
           if (e.click_count !== 2) return;
           if (file?.preview) setShared("viewer.tabs", { ...files, [c.id]: { ...file, preview: false } });
-          else run("tab.rename", { id: c.id });
+          else renameTab(c);
         })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
@@ -377,7 +408,7 @@ export default class Tabs extends View {
         .when(!file && Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         .child(div().min_w(0).max_w(170).truncate().when(Boolean(file?.preview), el => el.italic()).child(name))
-        .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
+        .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.muted)))
         .on_hover((hovered, cx) => {
           if (hovered) this.hoverTab = c.id;
           else if (this.hoverTab === c.id) this.hoverTab = null;
@@ -416,8 +447,8 @@ export default class Tabs extends View {
     const hiddenLeft = this.edges.left.filter(id => ids.has(id)), hiddenRight = this.edges.right.filter(id => ids.has(id));
     // How many tabs are off that side; a click lists them.
     const more = (side, hidden) => div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center().when(side === "left", el => el.mr(4)).when(side === "right", el => el.ml(4).mr(6))
-      .child(h_flex().id(`more-${side}`).h(22).px(7).items_center().rounded(11).text_size(11.5).font_medium()
-        .bg(t.raised).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .child(h_flex().id(`more-${side}`).h(26).px(6).items_center().rounded(7).text_size(11.5)
+        .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
         .accessibility_label(`${hidden.length} more tabs`).tooltip(`${hidden.length} more`)
         .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "logo-tabs", kind: "popup", frame: "none", width: 220,
           height: Math.min(310, hidden.length * 31 + 10), props: { hidden } }))
@@ -435,10 +466,9 @@ export default class Tabs extends View {
       const on = visible.includes(id);
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(6).flex_none().items_center().rounded(7)
         .accessibility_label(label).when(!panelLabels, el => el.tooltip(label))
-        .text_size(12.5).text_color(on ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+        .text_size(12.5).text_color(on ? t.foreground : t.dim)
+        .hover(s => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop)
         .on_click((_e, cx) => { this.toggle(id); cx.notify(); })
-        .child(div().size(7).rounded(4).flex_none().when(on, el => el.bg(t.accent)).when(!on, el => el.border_1().border_color(t.dim)))
         .child(panelLabels ? label : svg(icon).size(14));
     };
     const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
@@ -470,8 +500,6 @@ export default class Tabs extends View {
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(2)
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-        .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-        .when(panelIcons && enabled.includes("prs"), el => el.child(panelButton("prs", "PRs", "mods/open-prs/pr.svg")))
         .when(panelIcons && enabled.includes("ccswap"), el => el.child(panelButton("ccswap", "Accounts", "mods/ccswap-watch/accounts.svg")))
         .when(panelIcons && enabled.includes("meals"), el => el.child(panelButton("meals", "Nutrition", "mods/meals/meals.svg")))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()

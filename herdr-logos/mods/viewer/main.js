@@ -2,7 +2,7 @@
 // The Files panel (files-grip) opens these with props { path, on, root }.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, props, theme, settings, nextCommand, panes, run, checking, shared, setShared, window } from "herdr";
+import { exec, props, theme, settings, nextCommand, panes, spaces, run, checking, shared, setShared, window, openOverlay } from "herdr";
 import { kindOf, baseName, pruneCache, iconButton, message } from "./util.js";
 import { TextKind } from "./text.js";
 import { ImageKind } from "./image.js";
@@ -17,11 +17,15 @@ import { FontKind } from "./font.js";
 import { HexKind } from "./hex.js";
 import { DiffKind } from "./diff.js";
 import { OfficeKind } from "./office.js";
+import { GitDiffKind, CommitKind } from "./gitkinds.js";
 
 const KINDS = {
   text: TextKind, markdown: MarkdownKind, image: ImageKind, pdf: PdfKind, csv: CsvKind, audio: AudioKind, video: VideoKind,
   tree: TreeKind, sqlite: SqliteKind, archive: ArchiveKind, font: FontKind, hex: HexKind, diff: DiffKind, office: OfficeKind,
+  gitdiff: GitDiffKind, commit: CommitKind,
 };
+// Props { view: "diff" | "commit" } show a Git view of the file rather than the file.
+const firstKind = p => p.view === "diff" ? "gitdiff" : p.view === "commit" ? "commit" : kindOf(p.path);
 // New each time this source loads. A reload keeps the view but stops its tasks and timers,
 // so a copy that sees a different build restarts what it was doing.
 const BUILD = Symbol("build");
@@ -29,14 +33,18 @@ const BUILD = Symbol("build");
 export default class Viewer extends View {
   init(_props, cx) {
     const p = props();
+    this.props = p ?? {};
     this.path = p?.path ?? null;
     this.on = p?.on ?? null;
     this.root = p?.root ?? null;
     this.size = { width: 0, height: 0 };
     this.focus = cx.focus_handle();
     this.build = BUILD;
+    this.gotoSeen = shared("viewer.goto")?.n ?? 0;
+    this.modeSeen = shared("viewer.mode")?.n ?? 0;
+    this.renameSeen = shared("viewer.rename")?.n ?? 0;
     pruneCache();
-    if (this.path) this.switchKind(kindOf(this.path), cx);
+    if (this.path) this.switchKind(firstKind(this.props), cx);
     this.listen(cx);
     this.startTicker(cx);
   }
@@ -68,10 +76,10 @@ export default class Viewer extends View {
     });
   }
 
-  // A picture written to the cache paints a frame or two after it's first shown, with nothing to
-  // say when; redrawing for the next two seconds catches it.
+  // A picture file Herdr hasn't shown before paints only on a later frame, with nothing to say when:
+  // 10–20 s later for a newly written one. The view redraws for the next 30 s.
   pictureAdded() {
-    this.redraws = 8;
+    this.redraws = Math.max(this.redraws ?? 0, 120);
   }
 
   listen(cx) {
@@ -84,6 +92,7 @@ export default class Viewer extends View {
           if (shared("layout") === "herdr-logos") run("logo-tabs.sidebar");
           else run("layout.toggle", { id: "sidebar" });
         }
+        else if (c === "confirm") { const job = this.confirming; this.confirming = null; job?.(cx); }
         else this.impl?.command?.(c, cx);
         cx.notify();
       }
@@ -148,14 +157,66 @@ export default class Viewer extends View {
     await this.impl?.close?.();
   }
 
+  // Asks with the confirm card; Confirm comes back as the viewer.confirm command and runs `job`.
+  confirmThen({ title, detail, label }, job) {
+    this.confirming = job;
+    openOverlay({ mod: "my-confirm", kind: "dialog", frame: "none", width: 420, height: 168,
+      props: { title, detail, confirm: label, program: { icon: `mods/files-grip/i/${/delete|trash/i.test(label ?? "") ? "trash-2" : "undo-2"}.svg`, tint: true }, command: { name: "viewer.confirm" } } });
+  }
+
+  // From a Git view: the file itself, in its own tab.
+  openFileTab(cx) {
+    cx.spawn(async () => {
+      const tabs = shared("viewer.tabs") ?? {};
+      const same = Object.entries(tabs).find(([, e]) => !e.view && e.path === this.path && (e.on ?? null) === this.on);
+      if (same) { run("tab.select", { id: same[0] }); return; }
+      const space = spaces().find(s => s.active);
+      if (!space) return;
+      const r = await exec("herdr-app", ["do", "tab.new", "--space", space.id, "--name", baseName(this.path), "--mod", "viewer", "--props", JSON.stringify({ path: this.path, on: this.on, root: this.root })]);
+      const made = JSON.parse(r.stdout || "{}");
+      if (!made.tab) return;
+      const icon = tabs[Object.keys(tabs).find(id => tabs[id].path === this.path)]?.icon;
+      setShared("viewer.tabs", { ...(shared("viewer.tabs") ?? {}), [made.tab]: { path: this.path, on: this.on, root: this.root, preview: false, icon } });
+    });
+  }
+
+  // Another mod asked to move a file's cursor (shared "viewer.goto"), or renamed a file we show
+  // (shared "viewer.rename").
+  takeRequests(cx) {
+    const g = shared("viewer.goto");
+    if (g && g.n !== this.gotoSeen) {
+      this.gotoSeen = g.n;
+      if (g.path === this.path && (g.on ?? null) === this.on && this.impl?.goto && !this.props.view) this.impl.goto(g.line, g.col ?? 1, g.len ?? 0);
+    }
+    const m = shared("viewer.mode");
+    if (m && m.n !== this.modeSeen) {
+      this.modeSeen = m.n;
+      if (m.path === this.path && (m.on ?? null) === this.on && !this.props.view && this.impl?.git?.repo) this.impl.git.setMode(m.mode, cx);
+    }
+    const r = shared("viewer.rename");
+    if (r && r.n !== this.renameSeen) {
+      this.renameSeen = r.n;
+      const from = r.from;
+      if (this.path && (this.path === from || this.path.startsWith(from + "/"))) {
+        const next = r.to + this.path.slice(from.length), tabs = shared("viewer.tabs") ?? {};
+        const ids = Object.keys(tabs).filter(id => tabs[id].path === this.path);
+        this.path = next;
+        if (ids.length) setShared("viewer.tabs", { ...tabs, ...Object.fromEntries(ids.map(id => [id, { ...tabs[id], path: next }])) });
+        for (const id of ids) if (!tabs[id].view) run("tab.rename", { id, name: baseName(next) });
+        cx.notify();
+      }
+    }
+  }
+
   render(cx) {
     const t = theme();
     if (this.build !== BUILD) this.revive(cx);
     if (this.pendingLoad) { this.pendingLoad = false; this.startLoad(cx); }
     this.nameOwnPane();
+    this.takeRequests(cx);
     if (!this.path) return v_flex().size_full().bg(t.background).child(message(t, "No file", "Open a file from the Files panel."));
     const { left, right } = this.impl.status(t, cx);
-    const local = !this.on;
+    const local = !this.on && this.props.view !== "commit";
     return v_flex().id("viewer").track_focus(this.focus).size_full().min_h(0).overflow_hidden()
       .bg(t.background).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => this.impl.key?.(e, cx))
@@ -169,9 +230,10 @@ export default class Viewer extends View {
         .child(this.impl.body(t, cx)))
       .child(h_flex().h(26).flex_none().pl(12).pr(6).gap(12).items_center().border_t(1).border_color(t.border)
         .text_size(11.5).text_color(t.dim).whitespace_nowrap()
-        .children(left)
+        // When the bar is narrow the left side gives way; the right holds the mode switch and must stay whole.
+        .child(h_flex().flex_shrink(1).min_w(0).gap(12).items_center().overflow_hidden().children(left))
         .child(div().flex_1())
-        .children(right)
+        .child(h_flex().flex_none().gap(12).items_center().children(right))
         .when(local, el => el
           .child(iconButton(t, "reveal", "mods/viewer/reveal.svg", "Reveal in Finder", () => exec("open", ["-R", this.path]).catch(() => {}), 20))
           .child(iconButton(t, "external", "mods/viewer/external.svg", "Open in default app", () => exec("open", [this.path]).catch(() => {}), 20))));

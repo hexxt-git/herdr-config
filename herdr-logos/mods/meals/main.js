@@ -74,9 +74,11 @@ export default class Meals extends View {
         const text = await readTextFile(CONFIG()).catch(() => null);
         const conf = text ? JSON.parse(text) : null;
         if (!conf?.url || !conf?.key) {
-          this.error = `Add the URL and key from the bot (Settings → API access) to ${CONFIG().replace(home(), "~")}`;
+          this.unset = true;
+          this.error = null;
           return;
         }
+        this.unset = false;
         const r = await fetch(`${conf.url}/days?days_ago=${from}&count=${to - from + 1}`, { headers: { authorization: `Bearer ${conf.key}` } });
         const body = await r.json().catch(() => null);
         if (!r.ok) {
@@ -207,10 +209,10 @@ export default class Meals extends View {
       h_flex().px(14).pb(4).items_center()
         .child(div().text_size(11.5).text_color(t.muted).child(`${d.meals.length} meal${d.meals.length === 1 ? "" : "s"}`))
         .child(div().flex_1())
-        .when(d.meals.length > 0, (el) => el.child(this.link(t, "meals-all", allOpen ? "Collapse all" : "Expand all", (cx) => {
+        .when(d.meals.length > 0, (el) => el.child(this.link(t, "meals-all", svg(`mods/files-grip/i/${allOpen ? "chevrons-down-up" : "chevrons-up-down"}.svg`).size(13), (cx) => {
           if (allOpen) this.open.clear(); else for (const m of d.meals) this.open.add(m.id);
           cx.notify();
-        }))),
+        }, true, true).tooltip(allOpen ? "Collapse all" : "Expand all"))),
       d.meals.length
         ? v_flex().gap(8).px(8).pb(8).children(d.meals.map((m) => this.card(t, m)))
         : div().px(14).text_size(12).text_color(t.dim).child("Nothing logged"),
@@ -296,6 +298,15 @@ export default class Meals extends View {
     const canNext = week ? newest > 0 : this.daysAgo > 0;
     const canPrev = week ? oldest < MAX_DAYS_AGO : this.daysAgo < MAX_DAYS_AGO;
     const body = week ? this.weekBody(t) : d ? this.dayBody(t, d) : this.error ? [] : this.skeletonDay(t);
+    // No ~/.config/meal-tracker/api.json yet: say so and how, instead of an empty day and dead controls.
+    if (this.unset) return v_flex().id("meals").size_full().min_h(0).px(14).text_color(t.foreground).text_size(12.5)
+      .child(h_flex().h(32).flex_none().items_center().child(div().font_medium().child("Nutrition")))
+      .child(v_flex().gap(6).pt(4).text_size(12).text_color(t.dim)
+        .child(div().text_color(t.muted).child("Not set up"))
+        .child(div().child(`Put the bot's API URL and key (bot Settings → API access) in ${CONFIG().replace(home(), "~")}:`))
+        .child(div().font_family(settings().font_family ?? "Menlo").text_size(11.5).child('{ "url": "…/telegram-webhook/api", "key": "mt_…" }'))
+        .child(div().id("meals-recheck").mt(4).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => this.ensure(cx, this.shown(), true)).child("Check again")));
     return v_flex().id("meals").relative().size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .child(h_flex().h(32).flex_none().px(14).gap(4).items_center().text_size(12.5)
         .child(div().font_medium().child("Nutrition"))
@@ -309,7 +320,7 @@ export default class Meals extends View {
         .child(div().flex_1())
         .child(this.link(t, "meals-prev", svg("mods/workspace-chrome/chevron-left.svg").size(13), (cx) => this.go(cx, 1), canPrev, true))
         .child(this.link(t, "meals-next", svg("mods/workspace-chrome/chevron-right.svg").size(13), (cx) => this.go(cx, -1), canNext, true))
-        .child(this.link(t, "meals-reload", "Refresh", (cx) => this.ensure(cx, this.shown(), true), !this.loading)))
+        .child(this.link(t, "meals-reload", this.loading ? svg("mods/workspace-chrome/spinner.svg").size(12).spin(900) : svg("mods/files-grip/i/refresh-cw.svg").size(13), (cx) => { if (!this.loading) this.ensure(cx, this.shown(), true); }, true, true).tooltip("Refresh")))
       .when(Boolean(this.error), (el) => el.child(div().px(14).pb(8).text_size(12).text_color(t.blocked).child(this.error)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("meals-list").absolute().inset_0().overflow_y_scroll().children(body))

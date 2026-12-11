@@ -2,7 +2,7 @@
 // XML inside spreadsheets and slides, and the preview picture iWork files carry.
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { exec, settings } from "herdr";
+import { exec } from "herdr";
 import { extOf, fmtBytes, chip, message, sep, cacheFor } from "./util.js";
 import { CsvKind } from "./csv.js";
 

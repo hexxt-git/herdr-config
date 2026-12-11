@@ -1,5 +1,5 @@
 // Asks before something destructive, in the same dark card as my-toast. Opened as a frameless dialog with
-// props { title, detail, program?, command: { name, args } }. Enter confirms, Esc cancels.
+// props { title, detail, program?, confirm? (the button's label), command: { name, args } }. Enter confirms, Esc cancels.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -9,7 +9,7 @@ const SCRIM = { mod: "my-scrim", kind: "window", frame: "none", width: 8000, hei
 
 // Near-black card with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
-  ? { panel: "#050505", line: "#ffffff22", tile: "#ffffff0f", chip: "#ffffff12", title: "#f5f5f5", text: "#e5e5e5", body: "#8b8b8b", solid: "#f5f5f5", solidText: "#050505" }
+  ? { panel: "#050505", line: "#ffffff12", tile: "#ffffff0f", chip: "#ffffff12", title: "#f5f5f5", text: "#e5e5e5", body: "#8b8b8b", solid: "#f5f5f5", solidText: "#050505" }
   : { panel: t.popover, line: t.border, tile: t.hover, chip: t.selected, title: t.foreground, text: t.foreground, body: t.muted, solid: t.solid, solidText: t.solid_foreground };
 
 function mark(g, t) {
@@ -63,6 +63,6 @@ export default class MyConfirm extends View {
       .child(div().flex_1())
       .child(h_flex().justify_end().gap(8)
         .child(button("no", "Cancel", l.chip, l.text, () => closeOverlay(props().overlay), "Esc"))
-        .child(button("yes", "Confirm", l.solid, l.solidText, () => this.yes(), "Enter")));
+        .child(button("yes", p.confirm ?? "Confirm", l.solid, l.solidText, () => this.yes(), "Enter")));
   }
 }

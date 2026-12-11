@@ -3,7 +3,7 @@
 // Opening an entry unpacks just that file into the cache and shows it in a new tab.
 import { div, svg, uniform_list } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { exec, run, notify, settings } from "herdr";
+import { exec, run, notify } from "herdr";
 import { extOf, baseName, fmtBytes, chip, message, cacheFor, searchBox } from "./util.js";
 
 const ROW = 26;
@@ -173,7 +173,7 @@ export class ArchiveKind {
       .child(div().text_size(12).text_color(t.dim).child(`Holds ${this.single}`))
       .child(chip(t, "open-single", "Open contents", cx => this.openSingle(cx)));
     if (!this.root) return message(t, "Loading…");
-    const rows = this.visible(), s = settings();
+    const rows = this.visible();
     const list = uniform_list("archive-rows", rows.length, i => rows[i].node.path, range => {
       const out = [];
       for (let i = range.start; i < range.end; i++) {

@@ -5,7 +5,7 @@ import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.
 
 // Near-black panel with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
-  ? { panel: "#050505", line: "#ffffff22", divider: "#ffffff0d", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5", icon: "#8b8b8b", hint: "#6b6b6b" }
+  ? { panel: "#050505", line: "#ffffff12", divider: "#ffffff0d", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5", icon: "#8b8b8b", hint: "#6b6b6b" }
   : { panel: t.popover, line: t.border, divider: t.border, selected: t.selected, hover: t.hover, text: t.foreground, icon: t.muted, hint: t.dim };
 export function formatShortcut(keys, mac) {
   const labels = mac
@@ -107,7 +107,7 @@ export class SidebarMenu {
           else run("space.new", { machine: name ?? "" });
         },
       })),
-      { label: "Add machine", icon: "plus", action: () => { close(); run("mod.open", { name: "machine-add" }); } },
+      { label: "Add machine", icon: "plus", action: () => { close(); openOverlay({ mod: "my-machine-add", kind: "dialog", frame: "none", width: 560, props: { frameless: true } }); } },
       { label: "Manage machines", icon: "settings", action: () => { close(); openOverlay({ mod: "my-settings", kind: "dialog", frame: "none", width: 820, props: { frameless: true, section: "machines" } }); } },
     ];
   }
@@ -117,13 +117,16 @@ export class SidebarMenu {
     const command = (label, icon, name) => ({ label, icon, hint: formatShortcut(keys().find(b => b.section === "global"
       && (b.action === name || b.action === `${name}:${id}`))?.keys, window()?.platform === "macos"), action: () => {
       closeOverlay(props().overlay);
-      run(name, { id });
+      // Rename asks in my-prompt, the dark card, rather than Herdr's own prompt.
+      if (name === "space.rename") openOverlay({ mod: "my-prompt", kind: "dialog", frame: "none", width: 380, height: 150,
+        props: { title: "Rename space", value: spaces().find(s => s.id === id)?.name ?? "", command: { name, args: { id } } } });
+      else run(name, { id });
     } });
     const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {
       closeOverlay(props().overlay);
-      openOverlay({ mod: "worktree", kind: "dialog",
+      openOverlay({ mod: "my-worktree", kind: "dialog", frame: "none",
         ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
-        props: { space: id, action } });
+        props: { frameless: true, space: id, action } });
     } });
     return [
       command("Rename", "square-pen", "space.rename"),
@@ -155,8 +158,18 @@ export class SidebarMenu {
     closeOverlay(props().overlay);
   }
 
+  // The agents list's order (shared "agents.sort", as the agents mod reads it).
+  sortItems() {
+    const on = shared("agents.sort") ?? "priority";
+    const pick = id => () => { setShared("agents.sort", id); closeOverlay(props().overlay); };
+    return [
+      { label: "Priority", icon: "clock", checked: on === "priority", action: pick("priority") },
+      { label: "Grouped by space", icon: "layers", checked: on === "grouped", action: pick("grouped") },
+    ];
+  }
+
   render(t) {
-    const menu = this.options.menu === "space" ? this.spaceItems() : this.machines();
+    const menu = this.options.menu === "space" ? this.spaceItems() : this.options.menu === "sort" ? this.sortItems() : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
     const l = look(t);
     return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg().text_size(12.8)

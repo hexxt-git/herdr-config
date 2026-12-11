@@ -248,7 +248,7 @@ export class TreeKind {
 
 // The Text | Tree control, shared by the text and tree views of the same file.
 export function viewSwitch(t, current, v) {
-  return h_flex().h(18).flex_none().items_center().p(1).rounded(5).border_1().border_color(t.border)
+  return h_flex().h(18).flex_none().items_center().gap(1)
     .children([["text", "Text"], ["tree", "Tree"]].map(([kind, label]) => h_flex().id(`view-${kind}`).h_full().px(7).items_center().rounded(4)
       .cursor_pointer().text_size(11)
       .text_color(current === kind ? t.foreground : t.muted).when(current === kind, el => el.bg(t.selected))

@@ -413,9 +413,9 @@ export default class Settings extends View {
 
     return v_flex()
       .w_full()
-      .child(h_flex().px(16).pt(10).gap(8).flex_wrap().items_center()
+      .child(v_flex().px(16).pt(14).gap(2)
         .child(div().text_size(12).font_medium().text_color(t.muted).child(`${title} options`))
-        .child(div().text_size(12).text_color(t.muted).child("Only affects this layout.")))
+        .child(div().text_size(11.5).text_color(t.dim).child("Only affects this layout")))
       .child(this.rows(t, entries.map(([key, option]) => {
         const id = `st-opt-${key}`;
         const value = Object.hasOwn(active, key) ? active[key] : option.default;
@@ -839,7 +839,7 @@ export default class Settings extends View {
           .child(div().text_size(12).line_height("17px").text_color(t.muted).child(`${m.target ?? ""} · ${state} · ${m.version ? `hc ${m.version}` : "hc version unknown"}`)))
         .when(m.keeps_running_after_logout === false, el => el.child(div().id(`st-m-logout-${m.name}`)
           .text_color(t.blocked).cursor_pointer().tooltip("Agents stop when you disconnect. Click for the fix.")
-          .on_click(() => run("mod.open", { name: "machine-add" }))
+          .on_click(() => openOverlay({ mod: "my-machine-add", kind: "dialog", frame: "none", width: 560, props: { frameless: true } }))
           .accessibility_label("Agents stop when you disconnect").child(svg("mods/logo-side/triangle-alert.svg").size(14))))
         .child(controls.flex_none()));
     if (m.state === "needs_login") {
@@ -988,7 +988,7 @@ export default class Settings extends View {
       .when(this.machineList?.length === 0, (el) => el.child(div().text_size(12).text_color(t.muted).child("No other machines yet.")))
       .when(Boolean(this.machineError), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.machineError)))
       .when(Boolean(this.machineNotice), (el) => el.child(div().text_size(12).text_color(t.ansi2).child(this.machineNotice)))
-      .child(h_flex().child(this.button(t, "st-m-add", "Add a machine", () => run("mod.open", { name: "machine-add" }))));
+      .child(h_flex().child(this.button(t, "st-m-add", "Add a machine", () => openOverlay({ mod: "my-machine-add", kind: "dialog", frame: "none", width: 560, props: { frameless: true } }))));
     return this.group(t, "Machines", [...rows, footer], "Your computers, reached over ssh. Their terminals keep running when you disconnect.");
   }
 
@@ -1168,7 +1168,8 @@ export default class Settings extends View {
     // palette; light ones keep the theme's own surfaces.
     const t = settings().dark
       ? { ...theme(), background: "#050505", popover: "#050505", surface: "#0c0c0c", raised: "#161616",
-        hover: "#ffffff0f", selected: "#ffffff12", input: "#ffffff12", border: "#00000000" }
+        hover: "#ffffff0f", selected: "#ffffff12", input: "#ffffff12", border: "#00000000",
+        accent: "#e5e5e5", accent_foreground: "#050505" }
       : { ...theme(), border: "#00000000" };
     const u = updates();
     const waiting = Boolean(u.app.ready || (u.app.available && !(u.mode === "auto" && u.app.downloading)) || (u.core.ready && !u.core.managed));
@@ -1223,7 +1224,7 @@ export default class Settings extends View {
       .overflow_hidden()
       .bg(t.background)
       .border_1()
-      .border_color(settings().dark ? "#ffffff22" : theme().border)
+      .border_color(settings().dark ? "#ffffff12" : theme().border)
       .shadow_lg()
       .on_key_down((e, cx) => {
         const k = e.key;

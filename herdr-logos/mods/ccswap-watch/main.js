@@ -50,7 +50,9 @@ export default class CcswapWatch extends View {
         this.data = JSON.parse(r.stdout);
         this.error = null;
       } catch (e) {
-        this.error = String(e?.message ?? e);
+        this.error = /ENOENT|not found|No such file/i.test(String(e?.message ?? e))
+          ? "Not set up: install ccswap at ~/.local/bin/ccswap (see the herdr-config README)"
+          : String(e?.message ?? e);
       } finally {
         this.refreshing = false;
       }
@@ -182,13 +184,13 @@ export default class CcswapWatch extends View {
           .child(
             h_flex().justify_between().px(8).pb(2)
               .child(div().text_size(12).font_semibold().text_color(t.accent).child(title))
-              .child(div().text_size(11).text_color(t.dim).child(`${accounts.length} accounts`)))
+              .child(div().text_size(11).text_color(t.dim).child(`${accounts.length} account${accounts.length === 1 ? "" : "s"}`)))
           .children(accounts.map((a) => this.accountBlock(t, key, a))));
     }
 
     return v_flex().relative().size_full().px(12).pb(12)
       .child(h_flex().h(32).flex_none().px(2).items_center().text_size(12.5).font_medium().text_color(t.foreground).child("Accounts"))
-      .when(this.error, (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.error)))
+      .when(this.error, (el) => el.child(div().text_size(12).text_color(this.error.startsWith("Not set up") ? t.dim : t.blocked).child(this.error)))
       .when(!this.data && !this.error, (el) => el.child(div().text_size(12).text_color(t.dim).child("Loading…")))
       .child(v_flex().id("ccswap-list").flex_1().gap(14).pt(4).overflow_y_scrollbar().children(sections))
       .child(panelGrip(this, "ccswap", t));

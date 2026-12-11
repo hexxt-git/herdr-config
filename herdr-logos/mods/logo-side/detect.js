@@ -26,7 +26,6 @@ const WRAPPERS = new Set([
   "cross-env", "env-cmd", "dotenv-cli", "node-dev",
 ]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish", "ksh"]);
-const INTERPRETERS = new Set(["node", "nodejs", "bun", "deno", "python", "ruby", "php", "perl", "java", "elixir", "erl", "beam.smp", "lua", "luajit"]);
 const PY = /^(python|pypy)(\d+(\.\d+)?)?$/;
 
 // Known names, by package, program or script.
@@ -91,9 +90,6 @@ const KNOWN = {
   "socat": "socat", "nc": "netcat", "ncat": "netcat", "netcat": "netcat", "websocat": "websocat", "mitmproxy": "mitmproxy",
   "mitmweb": "mitmproxy", "mitmdump": "mitmproxy", "code-server": "code-server", "ttyd": "ttyd", "gotty": "gotty",
 };
-
-// Names that only say which language runs it: shown only when nothing better is known.
-const GENERIC = new Set(["node", "bun", "deno", "python", "ruby", "php", "java", "dotnet", "elixir", "erlang", "perl", "lua", "go run", "cargo run"]);
 
 const words = (args) => args.trim().split(/\s+/).filter(Boolean);
 const program = (w) => base(w).replace(/^-/, "");

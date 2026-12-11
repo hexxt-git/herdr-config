@@ -22,6 +22,22 @@ sh "$here/shoot.sh" overview 6
 show orvane-api README.md
 sh "$here/shoot.sh" markdown 3
 
+# The Files panel's Changes view: the commit box, the changes and the branch graph.
+show orvane-api 1
+herdr-app do files-grip.mode-changes > /dev/null
+sh "$here/shoot.sh" changes 4
+herdr-app do files-grip.mode-files > /dev/null
+
+# The redrawn icon's diff, as a swipe between the two versions.
+api="$demo/Documents/code/work/orvane-api"
+pane=$(herdr-app do tab.new --name "favicon.svg" --mod viewer --props "{\"path\":\"$api/public/favicon.svg\",\"on\":null,\"root\":\"$api\",\"view\":\"diff\",\"rel\":\"public/favicon.svg\"}" | sed -n 's/.*"pane": *"\([^"]*\)".*/\1/p')
+herdr-app do pane.rename "{\"pane\":\"$pane\",\"name\":\"public  ›  favicon.svg  ·  Unstaged\"}" > /dev/null
+sleep 2
+herdr-app do viewer.image-swipe > /dev/null
+# The first comparison compiles the Swift helper, and new pictures paint late.
+sh "$here/shoot.sh" image-diff 30
+herdr-app do logo-tabs.close > /dev/null
+
 # Looking at the blocked agent also dismisses the banner.
 show orvane-web 1
 sh "$here/shoot.sh" needs-you 3
@@ -32,5 +48,5 @@ mv "$repo/screenshots/preview.png" "$repo/herdr-logos/preview.png"
 sips -Z 640 "$repo/herdr-logos/preview.png" --out "$repo/herdr-logos/layouts/herdr-logos.png" > /dev/null
 
 herdr-app do mod.open '{"name":"my-settings"}' > /dev/null
-sh "$here/shoot.sh" settings 2
+sh "$here/shoot.sh" settings 5
 herdr-app do overlay.close > /dev/null

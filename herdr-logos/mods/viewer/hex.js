@@ -1,6 +1,6 @@
 // Binary files as offset · hex · text rows, 16 bytes a row, read 64 KB at a time as rows scroll in.
 import { div, uniform_list } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar } from "gpui-base";
+import { h_flex, Scrollbar } from "gpui-base";
 import { exec, settings, notify } from "herdr";
 import { fmtBytes, message } from "./util.js";
 

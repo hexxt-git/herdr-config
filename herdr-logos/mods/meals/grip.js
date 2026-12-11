@@ -15,7 +15,7 @@ export function panelGrip(host, id, t) {
   const target = Boolean(drag) && !source;
   const hot = Boolean(host.gripHot);
   const over = target && Boolean(host.dropHot);
-  const dot = () => div().size(3).rounded(2).bg(source ? t.accent : t.muted);
+  const dot = () => div().size(3).rounded(2).bg(source ? t.foreground : t.muted);
   const row = () => h_flex().gap(3).child(dot()).child(dot()).child(dot());
   return div().id(`panel-drag-${id}`).absolute().inset_0()
     .on_window_mouse_move((e, cx) => {
@@ -35,7 +35,7 @@ export function panelGrip(host, id, t) {
       });
     })
     .when(over, (el) => el.child(
-      div().absolute().inset_0().rounded(11).border_1().border_color(t.accent).bg(`${t.accent}26`)))
+      div().absolute().inset_0().rounded(11).border_1().border_color(t.muted).bg(t.hover)))
     .child(
       h_flex().absolute().top(0).left(0).right(0).h(16).justify_center()
         .child(

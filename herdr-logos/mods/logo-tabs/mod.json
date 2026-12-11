@@ -4,5 +4,10 @@
   "cloned_from": {
     "name": "sheet-tabs",
     "version": "0.1.21"
-  }
+  },
+  "palette": [
+    { "title": "Toggle Files panel", "command": "logo-tabs.panel-files", "group": "View", "words": "show hide side" },
+    { "title": "Toggle Accounts panel", "command": "logo-tabs.panel-ccswap", "group": "View", "words": "show hide usage ccswap claude codex" },
+    { "title": "Toggle Nutrition panel", "command": "logo-tabs.panel-meals", "group": "View", "words": "show hide meals calories" }
+  ]
 }
