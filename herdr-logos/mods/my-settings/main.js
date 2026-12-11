@@ -2,12 +2,14 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
-import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, openOverlay, checking, notify, window } from "herdr";
+import { hc, exec, run, theme, themes, fonts, updates, telemetry, settings, layout, layoutOptions, layouts, shared, setShared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, openOverlay, checking, notify, window } from "herdr";
 
 const I = (name) => `mods/my-settings/${name}.svg`;
 
 const openSettings = (section) =>
   openOverlay({ mod: "my-settings", kind: "dialog", frame: "none", width: 820, props: { frameless: true, section } });
+
+const SCRIM = { mod: "my-scrim", kind: "window", frame: "none", width: 8000, height: 8000, at: { x: 0, y: 0 } };
 
 const SECTIONS = [
   { id: "look", title: "Look", icon: "palette" },
@@ -40,6 +42,11 @@ export default class Settings extends View {
       openSettings(rest.section);
       this.gone = true;
       return;
+    }
+    if (!checking()) {
+      const token = `${Date.now()}-${Math.random()}`;
+      setShared("scrim.token", token);
+      this.scrim = openOverlay({ ...SCRIM, props: { token } });
     }
     const asked = props()?.section;
     this.section = SECTIONS.some((s) => s.id === asked) ? asked : "look";
@@ -169,7 +176,12 @@ export default class Settings extends View {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    if (this.scrim) {
+      closeOverlay(this.scrim);
+      this.scrim = null;
+      setShared("scrim.token", null);
+    }
+    closeOverlay(props()?.overlay);
   }
 
   // Pieces ---------------------------------------------------------------
@@ -1210,6 +1222,8 @@ export default class Settings extends View {
       .rounded(20)
       .overflow_hidden()
       .bg(t.background)
+      .border_1()
+      .border_color(settings().dark ? "#ffffff22" : theme().border)
       .shadow_lg()
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -1275,7 +1289,9 @@ export default class Settings extends View {
                   ),
               ),
           )
-          .child(Scrollbar.vertical("st-body").mode("always").absolute().inset_0()),
+          // Inset so the bar stays clear of the card's 20 px corners.
+          .child(div().absolute().top(16).bottom(16).right(4).w(12)
+            .child(Scrollbar.vertical("st-body").mode("always").viewport_from_layout().absolute().inset_0())),
       );
   }
 }

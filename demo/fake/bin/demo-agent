@@ -2,7 +2,7 @@
 """A stand-in coding agent for screenshots: draws a made-up session with the agent's input box and
 status line at the bottom, reports its status to Herdr the way real agents do (OSC 7501), then waits.
 Usage: demo-agent <session> <state>"""
-import os, signal, subprocess, sys, time
+import os, signal, subprocess, sys, termios, time
 
 DIM, BOLD, OFF = "\x1b[2m", "\x1b[1m", "\x1b[0m"
 ORANGE, GREEN, RED, BLUE, GREY, CYAN = "\x1b[38;5;173m", "\x1b[32m", "\x1b[31m", "\x1b[34m", "\x1b[90m", "\x1b[36m"
@@ -129,6 +129,14 @@ def draw(*_):
         out.write("\x1b[?25l")
     out.flush()
 
+
+try:
+    # Keys typed into the demo terminal stay off the screenshot.
+    attrs = termios.tcgetattr(0)
+    attrs[3] &= ~(termios.ECHO | termios.ICANON)
+    termios.tcsetattr(0, termios.TCSANOW, attrs)
+except termios.error:
+    pass
 
 signal.signal(signal.SIGWINCH, draw)
 signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))

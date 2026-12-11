@@ -3,11 +3,13 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, theme, settings } from "herdr";
+import { run, props, openOverlay, closeOverlay, checking, setShared, theme, settings } from "herdr";
+
+const SCRIM = { mod: "my-scrim", kind: "window", frame: "none", width: 8000, height: 8000, at: { x: 0, y: 0 } };
 
 // Near-black card with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
-  ? { panel: "#050505", line: "#ffffff12", tile: "#ffffff0f", chip: "#ffffff12", title: "#f5f5f5", text: "#e5e5e5", body: "#8b8b8b", solid: "#f5f5f5", solidText: "#050505" }
+  ? { panel: "#050505", line: "#ffffff22", tile: "#ffffff0f", chip: "#ffffff12", title: "#f5f5f5", text: "#e5e5e5", body: "#8b8b8b", solid: "#f5f5f5", solidText: "#050505" }
   : { panel: t.popover, line: t.border, tile: t.hover, chip: t.selected, title: t.foreground, text: t.foreground, body: t.muted, solid: t.solid, solidText: t.solid_foreground };
 
 function mark(g, t) {
@@ -19,6 +21,18 @@ export default class MyConfirm extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.handle.focus();
+    if (!checking()) {
+      const token = `${Date.now()}-${Math.random()}`;
+      setShared("scrim.token", token);
+      this.scrim = openOverlay({ ...SCRIM, props: { token } });
+    }
+  }
+
+  close() {
+    if (!this.scrim) return;
+    closeOverlay(this.scrim);
+    this.scrim = null;
+    setShared("scrim.token", null);
   }
 
   yes() {

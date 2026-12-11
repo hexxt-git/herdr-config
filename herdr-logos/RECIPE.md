@@ -36,8 +36,9 @@ Left to right:
 
 Theme `hexxt-theme`: background `#0f0f0f`, chrome `#0a0a0a`, foreground `#fafafa`, accent `#407ed6`,
 borders `#ffffff18`. `hexxt-ayu` is the same structure in Ayu Dark colours. Light appearance uses `paper`.
-Menus, toasts, the confirm card and Settings are near-black cards (`#050505`, `#ffffff12` hairline, 14 px
-corners for menus, 20 px for cards) drawn without Herdr's frame.
+Menus, toasts, the confirm card and Settings are near-black cards (`#050505`, `#ffffff22` hairline, 14 px
+corners for menus, 20 px for cards) drawn without Herdr's frame. Settings and the confirm card dim the
+app behind them more than Herdr's own backdrop does.
 
 ## How it behaves
 
@@ -79,6 +80,9 @@ corners for menus, 20 px for cards) drawn without Herdr's frame.
   - `viewer` (file tabs, one kind per file type) and `video-bar`, talking to `viewer/herdr-video`
     through `viewer/.state/video/<terminal>.json` and a FIFO.
   - `my-toast`, `my-confirm`, `my-menu`, `my-new-menu`, `my-settings` (a copy of Herdr's settings screen).
+  - `my-scrim`: a 32% black frameless window under Settings and the confirm card, deepening Herdr's
+    dialog backdrop. The dialog sets shared `scrim.token`, passes it in props and clears it on close;
+    a scrim whose token is stale closes itself.
 - Shipped mods it reuses: `sheet-pane`, `worktree`, `machine-add`, `agents` (sort menu), icons from
   `workspace-chrome`, `pane`, `tabs`, `files`, `changes`.
 - `keys.json`: ⌘W and ⌘B for this layout, ⌘S/⌘B in the viewer, ⌘, for Settings.
@@ -99,6 +103,8 @@ corners for menus, 20 px for cards) drawn without Herdr's frame.
 - `my-settings` is a copy of Herdr's settings screen from 0.1.21: diff it against `frame/settings/main.js`
   after a Herdr update. It can't see which layout options need a missing mod.
 - Mod commands (`logo-tabs.close`) reach shown copies only, so ⌘W is bound in `layout:herdr-logos`.
+- A new mod folder without `mod.json` gets docked into the shown layout the moment Herdr sees it: write
+  `mod.json` (`"place": "none"`) before `main.js`.
 - Herdr's own toast frame can't move: `my-toast` closes it and reopens the notification as a frameless
   window, measuring the screen first. Menus and Settings reopen themselves frameless the same way.
 - Virtual-list rows can't hold handlers, long synchronous JS gets stopped (yield with `cx.sleep(1)`),

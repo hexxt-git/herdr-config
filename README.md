@@ -35,7 +35,8 @@ The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`
   tables, JSON/YAML/plist trees, SQLite, archives, fonts, hex, diffs, Office documents, audio, and video
   drawn in a terminal with a floating control bar.
 - **Look**: themes `hexxt-theme` and `hexxt-ayu`, frameless dark menus (`my-menu`, `my-new-menu`), toasts
-  (`my-toast`), confirm card (`my-confirm`) and Settings (`my-settings`).
+  (`my-toast`), confirm card (`my-confirm`) and Settings (`my-settings`), with a deeper backdrop
+  behind dialogs (`my-scrim`).
 
 Also here:
 
@@ -72,7 +73,7 @@ data are never involved.
 ```sh
 sh demo/start.sh     # opens the demo window (home: ~/.herdr-demo)
 sh demo/stage.sh     # spaces, agents, dev servers, a README tab
-sh demo/shoot.sh overview 5
+sh demo/shoot-all.sh # every screenshot here, plus herdr-logos/preview.png
 sh demo/stop.sh      # or demo/reset.sh to delete the demo home too
 ```
 

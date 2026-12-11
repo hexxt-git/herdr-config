@@ -1,0 +1,5 @@
+.DS_Store
+gpui-kit.d.ts
+.state/
+.cache/
+.bin/

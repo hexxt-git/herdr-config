@@ -228,7 +228,7 @@ export default class Tabs extends View {
     const pick = tab => { close(); run("tab.select", { id: tab.id }); };
     // Near-black panel with hairlines in dark appearances; light ones take the theme's own colours.
     const l = settings().dark
-      ? { panel: "#050505", line: "#ffffff12", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5" }
+      ? { panel: "#050505", line: "#ffffff22", selected: "#ffffff12", hover: "#ffffff0f", text: "#e5e5e5" }
       : { panel: t.popover, line: t.border, selected: t.selected, hover: t.hover, text: t.foreground };
     return v_flex().id("hidden-tabs").track_focus(this.menu.focus).w_full().min_h(0).p(5).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg().text_size(12.8)
       .when(tabs.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll))

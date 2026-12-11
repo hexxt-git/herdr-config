@@ -9,6 +9,7 @@ none of your spaces, terminals, accounts or files show up.
 - `stage.sh`: spaces for each project, agents in four states (`fake/bin/demo-agent` prints a made-up
   session and reports its status), two dev servers, and a README tab.
 - `shoot.sh <name> [seconds]`: saves the window to `../screenshots/<name>.png`.
+- `shoot-all.sh`: every screenshot in the README plus the gallery's `preview.png`, in order.
 - `stop.sh` closes it; `reset.sh` also deletes the demo home.
 
 Accounts come from `fake/ccswap`; every email is `@example.com`. Keep the demo home's path short:

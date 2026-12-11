@@ -4,7 +4,7 @@ import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, prop
 
 // Near-black panel with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
-  ? { panel: "#050505", line: "#ffffff12", divider: "#ffffff0d", hover: "#ffffff0f", text: "#e5e5e5", hint: "#6b6b6b" }
+  ? { panel: "#050505", line: "#ffffff22", divider: "#ffffff0d", hover: "#ffffff0f", text: "#e5e5e5", hint: "#6b6b6b" }
   : { panel: t.popover, line: t.border, divider: t.border, hover: t.hover, text: t.foreground, hint: t.dim };
 
 // The last agents each machine reported, shown at once while knownAgents() checks again.
