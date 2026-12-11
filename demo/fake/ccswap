@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stand-in for ccswap in the demo: made-up accounts for the Accounts panel.
+[ "$1" = "list" ] || exit 0
+cat <<'JSON'
+{
+  "claude": { "accounts": [
+    { "number": 1, "email": "alex@example.com", "active": true, "usageStatus": "ok",
+      "plan": { "label": "Max" },
+      "windows": [
+        { "id": "5h", "label": "5h", "pct": 38, "durationS": 18000, "countdown": "2h 41m", "expectedPct": 46 },
+        { "id": "7d", "label": "7d", "pct": 61, "durationS": 604800, "countdown": "3d 4h", "expectedPct": 55 },
+        { "id": "opus", "label": "Opus", "pct": 24, "durationS": 604800, "countdown": "3d 4h" } ] },
+    { "number": 2, "email": "alex.work@example.com", "active": false, "usageStatus": "ok",
+      "plan": { "label": "Pro" },
+      "windows": [
+        { "id": "5h", "label": "5h", "pct": 0, "durationS": 18000, "countdown": "" },
+        { "id": "7d", "label": "7d", "pct": 92, "durationS": 604800, "countdown": "1d 6h", "expectedPct": 82 } ] } ] },
+  "codex": { "accounts": [
+    { "number": 1, "email": "alex@example.com", "active": true, "usageStatus": "ok",
+      "plan": { "label": "Plus" },
+      "windows": [
+        { "id": "5h", "label": "5h", "pct": 12, "durationS": 18000, "countdown": "4h 2m" },
+        { "id": "7d", "label": "7d", "pct": 33, "durationS": 604800, "countdown": "5d 1h", "expectedPct": 28 } ] } ] }
+}
+JSON

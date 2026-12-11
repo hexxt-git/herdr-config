@@ -1,0 +1,13 @@
+{
+  "global": {
+    "cmd-,": "mod.open:my-settings"
+  },
+  "layout:herdr-logos": {
+    "cmd-w": "logo-tabs.close",
+    "cmd-b": "logo-tabs.sidebar"
+  },
+  "mod:viewer": {
+    "cmd-s": "viewer.save",
+    "cmd-b": "viewer.bold"
+  }
+}

@@ -1,0 +1,319 @@
+// Calories, macros and meals from the meal tracker bot's read-only API, by day or by week (click the date).
+// The URL and key live in ~/.config/meal-tracker/api.json: { "url": ".../telegram-webhook/api", "key": "mt_..." }.
+// Days are cached by date in localStorage, so a day seen once shows at once, even after a restart.
+import { View, div, svg, PathBuilder } from "gpui-kit";
+import { panelGrip } from "./grip.js";
+import { v_flex, h_flex, Scrollbar } from "gpui-base";
+import { home, readTextFile, theme, window, settings, checking } from "herdr";
+
+const REFRESH_MS = 5 * 60_000;
+const MAX_DAYS_AGO = 30;
+const DAY_MS = 86_400_000;
+// The bot can still change meals logged in the last 24 hours, so today and yesterday go stale quickly.
+const STALE_RECENT_MS = 60_000;
+const STALE_OLD_MS = 30 * 60_000;
+const CONFIG = () => `${home()}/.config/meal-tracker/api.json`;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const num = (n) => Math.round(n).toLocaleString("en-US");
+const grams = (n) => `${Math.round(n)}g`;
+const shiftDate = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+const weekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
+
+export default class Meals extends View {
+  init(_props, cx) {
+    this.view = "day";
+    this.daysAgo = 0;
+    this.error = null;
+    this.loading = false;
+    this.failedAt = 0;
+    this.open = new Set();
+    this.widths = {};
+    this.offset = Number(localStorage.getItem("offset") ?? 0);
+    this.days = {};
+    try { this.days = JSON.parse(localStorage.getItem("days") ?? "{}"); } catch {}
+    if (checking()) return;
+    cx.timer.every(REFRESH_MS, (cx) => {
+      if (window()?.visible !== false) cx.notify();
+    });
+    this.ensure(cx, [0, 6]);
+  }
+
+  today() {
+    return new Date(Date.now() + this.offset * 60_000).toISOString().slice(0, 10);
+  }
+
+  dateFor(n) {
+    return shiftDate(this.today(), -n);
+  }
+
+  // Days ago (newest, oldest) of the Sun–Sat week holding the selected day; the newest can be in the future.
+  weekRange() {
+    const sunday = this.daysAgo + weekday(this.dateFor(this.daysAgo));
+    return [sunday - 6, sunday];
+  }
+
+  stale(n) {
+    const entry = this.days[this.dateFor(n)];
+    if (!entry) return true;
+    return Date.now() - entry.at > (n <= 1 ? STALE_RECENT_MS : STALE_OLD_MS);
+  }
+
+  // Fetches days ago `from`..`to` if any are missing or stale; a missing day pulls in a whole week from there.
+  ensure(cx, [from, to], force = false) {
+    from = Math.max(0, from);
+    to = Math.min(MAX_DAYS_AGO, to);
+    if (this.loading || from > to) return;
+    const wanted = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    const missing = wanted.some((n) => !this.days[this.dateFor(n)]);
+    if (!force && (!wanted.some((n) => this.stale(n)) || Date.now() - this.failedAt < STALE_RECENT_MS)) return;
+    if (missing) to = Math.min(MAX_DAYS_AGO, Math.max(to, from + 6));
+    this.loading = true;
+    cx.spawn(async (cx) => {
+      try {
+        const text = await readTextFile(CONFIG()).catch(() => null);
+        const conf = text ? JSON.parse(text) : null;
+        if (!conf?.url || !conf?.key) {
+          this.error = `Add the URL and key from the bot (Settings → API access) to ${CONFIG().replace(home(), "~")}`;
+          return;
+        }
+        const r = await fetch(`${conf.url}/days?days_ago=${from}&count=${to - from + 1}`, { headers: { authorization: `Bearer ${conf.key}` } });
+        const body = await r.json().catch(() => null);
+        if (!r.ok) {
+          this.error = r.status === 401 ? "Key not accepted: make a new one in the bot" : r.status === 429 ? "Rate limited, try again later" : body?.error ?? `HTTP ${r.status}`;
+          return;
+        }
+        const at = Date.now();
+        for (const day of body.days) this.days[day.date] = { at, day };
+        this.offset = body.days[0]?.offset_minutes ?? this.offset;
+        this.error = null;
+        this.save();
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      } finally {
+        this.failedAt = this.error ? Date.now() : 0;
+        this.loading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  save() {
+    const keep = this.dateFor(MAX_DAYS_AGO + 7);
+    for (const date of Object.keys(this.days)) if (date < keep) delete this.days[date];
+    localStorage.setItem("days", JSON.stringify(this.days));
+    localStorage.setItem("offset", String(this.offset));
+  }
+
+  shown() {
+    return this.view === "week" ? this.weekRange() : [this.daysAgo, this.daysAgo];
+  }
+
+  go(cx, delta) {
+    const step = this.view === "week" ? 7 : 1;
+    this.daysAgo = Math.min(MAX_DAYS_AGO, Math.max(0, this.daysAgo + delta * step));
+    cx.notify();
+  }
+
+  // Past a goal: a miss on a cut or at maintenance, the point of a bulk. Extra protein is never a miss.
+  overColor(t, objective, key, color) {
+    if (key === "p") return color;
+    return objective === "gain" ? t.accent : t.blocked;
+  }
+
+  bar(t, key, value, goal, color, height) {
+    const width = this.widths[key] ?? 0;
+    const ratio = goal > 0 ? Math.min(1, value / goal) : 0;
+    return div().id(`bar-${key}`).flex_1().min_w(0).h(height).rounded(height / 2).bg(t.raised)
+      .on_size_change((size, cx) => {
+        const w = Math.round(size.width / settings().zoom);
+        if (w > 0 && w !== this.widths[key]) { this.widths[key] = w; cx.notify(); }
+      })
+      .child(div().h(height).rounded(height / 2).w(Math.round(width * ratio)).bg(color));
+  }
+
+  ring(t, value, goal, color, label, size = 68, stroke = 6) {
+    const r = ((size / 2 - stroke / 2) / size) * 100;
+    const point = (deg) => {
+      const a = (deg * Math.PI) / 180;
+      return [`${50 + r * Math.sin(a)}%`, `${50 - r * Math.cos(a)}%`];
+    };
+    const arc = (sweep) => {
+      const p = PathBuilder.stroke(stroke).move_to(...point(0));
+      if (sweep >= 359.9) return p.arc_to(`${r}%`, `${r}%`, 0, false, true, ...point(180)).arc_to(`${r}%`, `${r}%`, 0, false, true, ...point(359.99)).build();
+      return p.arc_to(`${r}%`, `${r}%`, 0, sweep > 180, true, ...point(sweep)).build();
+    };
+    const ratio = goal > 0 ? Math.min(1, value / goal) : 0;
+    const paint = (path, c) => globalThis.window.paint_path(path, c).absolute().top(0).left(0).size_full();
+    return v_flex().items_center().gap(5).flex_1()
+      .child(div().relative().size(size).flex_none()
+        .child(paint(arc(360), t.raised))
+        .when(ratio > 0.005, (el) => el.child(paint(arc(ratio * 360), color)))
+        .child(v_flex().absolute().inset_0().items_center().justify_center()
+          .child(div().text_size(15).font_semibold().text_color(t.foreground).child(String(Math.round(value))))
+          .child(div().text_size(9.5).text_color(t.dim).child(goal ? `/ ${goal}g` : "g"))))
+      .child(div().text_size(11).text_color(t.muted).child(label));
+  }
+
+  // Calories as a bar, macros as rings; `note` replaces the kcal-left line (the week's average shows how many days).
+  summary(t, totals, goals, note) {
+    const goal = goals?.kcal ?? 0;
+    const left = goal - totals.kcal;
+    const objective = goals?.objective;
+    const tone = (key, value, target, color) => (target && value > target ? this.overColor(t, objective, key, color) : color);
+    return v_flex().gap(10).px(14).pt(4).pb(12)
+      .child(h_flex().items_end().gap(6)
+        .child(div().text_size(24).font_semibold().text_color(t.foreground).child(num(totals.kcal)))
+        .child(div().pb(4).text_size(12).text_color(t.dim).child(goal ? `/ ${num(goal)} kcal` : "kcal"))
+        .child(div().flex_1())
+        .child(div().pb(4).text_size(12).text_color(left < 0 ? tone("kcal", totals.kcal, goal, t.muted) : t.muted)
+          .child(note ?? (!goal ? "" : left < 0 ? `${num(-left)} over` : `${num(left)} left`))))
+      .child(h_flex().child(this.bar(t, "kcal", totals.kcal, goal, tone("kcal", totals.kcal, goal, t.accent), 8)))
+      .child(h_flex().pt(6)
+        .child(this.ring(t, totals.protein_g, goals?.protein_g, tone("p", totals.protein_g, goals?.protein_g, t.ansi4), "Protein"))
+        .child(this.ring(t, totals.carbs_g, goals?.carbs_g, tone("c", totals.carbs_g, goals?.carbs_g, t.ansi3), "Carbs"))
+        .child(this.ring(t, totals.fat_g, goals?.fat_g, tone("f", totals.fat_g, goals?.fat_g, t.ansi5), "Fat")));
+  }
+
+  card(t, m) {
+    const open = this.open.has(m.id);
+    const chip = (text, color) => div().px(6).py(1).rounded(10).bg(color + "22").text_color(color).text_size(10.5).flex_none().child(text);
+    return v_flex().id(`meal-${m.id}`).flex_none().rounded(10).p(10).gap(6).bg(t.canvas).cursor_pointer()
+      .hover((s) => s.bg(t.chrome))
+      .on_click((_e, cx) => { open ? this.open.delete(m.id) : this.open.add(m.id); cx.notify(); })
+      .child(h_flex().gap(8).items_start()
+        .child(div().flex_none().pt(1).text_size(11).text_color(t.dim).child(m.time))
+        .child(div().flex_1().min_w(0).font_medium().when(!open, (el) => el.truncate()).child(m.description))
+        .child(div().flex_none().text_size(12).text_color(t.foreground).child(`${num(m.kcal)}`))
+        .child(svg(`mods/files-grip/chevron-${open ? "down" : "right"}.svg`).flex_none().mt(2).size(12).text_color(t.dim)))
+      .child(h_flex().gap(5).pl(40)
+        .child(chip(`P ${grams(m.protein_g)}`, t.ansi4))
+        .child(chip(`C ${grams(m.carbs_g)}`, t.ansi3))
+        .child(chip(`F ${grams(m.fat_g)}`, t.ansi5)))
+      .when(open, (el) => el
+        .child(v_flex().gap(4).pt(4).pl(40).children(m.items.map((i, n) =>
+          h_flex().id(`item-${m.id}-${n}`).gap(8).items_start().text_size(11.5)
+            .child(v_flex().flex_1().min_w(0)
+              .child(div().text_color(t.foreground).child(i.name))
+              .child(div().text_size(10.5).text_color(t.dim).child(`${i.portion} · P ${grams(i.protein_g)} C ${grams(i.carbs_g)} F ${grams(i.fat_g)}`)))
+            .child(div().flex_none().text_color(t.muted).child(num(i.kcal))))))
+        .when(Boolean(m.note), (el) => el.child(div().pl(40).text_size(11).text_color(t.dim).child(`“${m.note}”`))));
+  }
+
+  dayBody(t, d) {
+    const allOpen = d.meals.length > 0 && d.meals.every((m) => this.open.has(m.id));
+    return [
+      this.summary(t, d.totals, d.goals),
+      h_flex().px(14).pb(4).items_center()
+        .child(div().text_size(11.5).text_color(t.muted).child(`${d.meals.length} meal${d.meals.length === 1 ? "" : "s"}`))
+        .child(div().flex_1())
+        .when(d.meals.length > 0, (el) => el.child(this.link(t, "meals-all", allOpen ? "Collapse all" : "Expand all", (cx) => {
+          if (allOpen) this.open.clear(); else for (const m of d.meals) this.open.add(m.id);
+          cx.notify();
+        }))),
+      d.meals.length
+        ? v_flex().gap(8).px(8).pb(8).children(d.meals.map((m) => this.card(t, m)))
+        : div().px(14).text_size(12).text_color(t.dim).child("Nothing logged"),
+    ];
+  }
+
+  weekBody(t) {
+    const [newest, oldest] = this.weekRange();
+    const rows = [];
+    for (let n = oldest; n >= newest; n--) rows.push({ n, entry: n >= 0 ? this.days[this.dateFor(n)] : null });
+    const logged = rows.map((r) => r.entry?.day).filter((d) => d?.meals.length);
+    const goals = rows.find((r) => r.entry)?.entry.day.goals ?? null;
+    const avg = (key) => (logged.length ? logged.reduce((s, d) => s + d.totals[key], 0) / logged.length : 0);
+    const totals = { kcal: avg("kcal"), protein_g: avg("protein_g"), carbs_g: avg("carbs_g"), fat_g: avg("fat_g") };
+    const note = logged.length ? `avg of ${logged.length} day${logged.length === 1 ? "" : "s"}` : "nothing logged";
+    const goal = goals?.kcal ?? 0;
+    return [
+      rows.some((r) => r.entry) ? this.summary(t, totals, goals, note) : this.skeletonSummary(t),
+      v_flex().gap(2).px(8).pb(8).children(rows.map(({ n, entry }) => {
+        const date = this.dateFor(n);
+        const d = entry?.day;
+        const has = d?.meals.length > 0;
+        const selected = n === this.daysAgo;
+        return h_flex().id(`week-${date}`).h(30).px(6).gap(8).items_center().rounded(7)
+          .when(n >= 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => { this.daysAgo = n; this.view = "day"; cx.notify(); }))
+          .when(selected, (el) => el.bg(t.selected))
+          .child(div().w(46).flex_none().text_size(11.5).text_color(n === 0 ? t.foreground : t.muted)
+            .child(`${WEEKDAYS[weekday(date)]} ${Number(date.slice(8))}`))
+          .child(has
+            ? this.bar(t, `w-${date}`, d.totals.kcal, goal || 2500, d.goals?.kcal && d.totals.kcal > d.goals.kcal ? this.overColor(t, d.goals.objective, "kcal") : t.accent, 5)
+            : n >= 0 && !entry ? div().flex_1().h(5).rounded(3).bg(t.raised) : div().flex_1())
+          .child(div().w(44).flex_none().text_right().text_size(11.5).text_color(has ? t.foreground : t.dim)
+            .child(has ? num(d.totals.kcal) : n >= 0 && entry ? "–" : ""))
+          .child(div().w(40).flex_none().text_right().text_size(11).text_color(t.ansi4)
+            .child(has ? `P ${Math.round(d.totals.protein_g)}` : ""));
+      })),
+    ];
+  }
+
+  // The summary's shapes, solid and without numbers, for a view with nothing cached yet.
+  skeletonSummary(t) {
+    const block = (w, h) => div().w(w).h(h).rounded(h / 2).bg(t.raised).flex_none();
+    const disc = () => v_flex().items_center().gap(8).flex_1()
+      .child(div().size(68).rounded(34).bg(t.raised).flex_none())
+      .child(block(40, 9));
+    return v_flex().gap(10).px(14).pt(4).pb(12)
+      .child(h_flex().h(30).items_end().gap(8).child(block(64, 22)).child(block(70, 10)).child(div().flex_1()).child(block(54, 10)))
+      .child(block(0, 8).w_full())
+      .child(h_flex().pt(6).child(disc()).child(disc()).child(disc()));
+  }
+
+  skeletonDay(t) {
+    const block = (w, h) => div().w(w).h(h).rounded(h / 2).bg(t.raised).flex_none();
+    const card = (w) => v_flex().flex_none().rounded(10).p(10).gap(8).bg(t.canvas)
+      .child(h_flex().gap(8).items_center().child(block(30, 9)).child(block(w, 11)).child(div().flex_1()).child(block(28, 11)))
+      .child(h_flex().gap(5).pl(38).child(block(38, 14)).child(block(38, 14)).child(block(38, 14)));
+    return [
+      this.skeletonSummary(t),
+      v_flex().gap(8).px(8).pb(8).child(card(150)).child(card(110)).child(card(170)),
+    ];
+  }
+
+  link(t, id, text, action, enabled = true, square = false) {
+    return div().id(id).h(22).px(square ? 0 : 8).when(square, (el) => el.w(22).text_size(15)).when(!square, (el) => el.text_size(11))
+      .flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .text_color(enabled ? t.muted : t.dim).opacity(enabled ? 1 : 0.4)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { if (enabled) action(cx); })
+      .child(text);
+  }
+
+  render(cx) {
+    const t = theme();
+    if (!checking()) this.ensure(cx, this.shown());
+    const week = this.view === "week";
+    const d = this.days[this.dateFor(this.daysAgo)]?.day;
+    const [newest, oldest] = this.weekRange();
+    const title = week
+      ? newest <= 0 ? "This week" : `Week of ${Number(this.dateFor(oldest).slice(8))} ${this.days[this.dateFor(oldest)]?.day.label.slice(-3) ?? ""}`
+      : this.daysAgo === 0 ? "Today" : this.daysAgo === 1 ? "Yesterday" : d?.label ?? this.dateFor(this.daysAgo);
+    const canNext = week ? newest > 0 : this.daysAgo > 0;
+    const canPrev = week ? oldest < MAX_DAYS_AGO : this.daysAgo < MAX_DAYS_AGO;
+    const body = week ? this.weekBody(t) : d ? this.dayBody(t, d) : this.error ? [] : this.skeletonDay(t);
+    return v_flex().id("meals").relative().size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
+      .child(h_flex().h(32).flex_none().px(14).gap(4).items_center().text_size(12.5)
+        .child(div().font_medium().child("Nutrition"))
+        .child(h_flex().id("meals-date").ml(2).px(6).h(22).gap(4).items_center().rounded(6).cursor_pointer()
+          .text_size(11.5).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(week ? "Show the day" : "Show the week")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { this.view = week ? "day" : "week"; cx.notify(); })
+          .child(title)
+          .child(svg("mods/files-grip/chevron-down.svg").size(11)))
+        .child(div().flex_1())
+        .child(this.link(t, "meals-prev", svg("mods/workspace-chrome/chevron-left.svg").size(13), (cx) => this.go(cx, 1), canPrev, true))
+        .child(this.link(t, "meals-next", svg("mods/workspace-chrome/chevron-right.svg").size(13), (cx) => this.go(cx, -1), canNext, true))
+        .child(this.link(t, "meals-reload", "Refresh", (cx) => this.ensure(cx, this.shown(), true), !this.loading)))
+      .when(Boolean(this.error), (el) => el.child(div().px(14).pb(8).text_size(12).text_color(t.blocked).child(this.error)))
+      .child(div().flex_1().min_h(0).relative()
+        .child(v_flex().id("meals-list").absolute().inset_0().overflow_y_scroll().children(body))
+        .child(Scrollbar.vertical("meals-list").absolute().inset_0()))
+      .child(panelGrip(this, "meals", t));
+  }
+}

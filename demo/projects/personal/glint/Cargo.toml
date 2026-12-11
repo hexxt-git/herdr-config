@@ -1,0 +1,9 @@
+[package]
+name = "glint"
+version = "0.3.0"
+edition = "2021"
+
+[dependencies]
+glam = "0.29"
+rayon = "1.10"
+image = "0.25"

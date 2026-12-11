@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e3a8a"/>
+      <stop offset="0.62" stop-color="#7c3aed"/>
+      <stop offset="0.62" stop-color="#1f1235"/>
+      <stop offset="1" stop-color="#0b0716"/>
+    </linearGradient>
+    <radialGradient id="ball" cx="0.36" cy="0.32" r="0.72">
+      <stop offset="0" stop-color="#fff7ed"/>
+      <stop offset="0.18" stop-color="#fdba74"/>
+      <stop offset="0.6" stop-color="#f97316"/>
+      <stop offset="1" stop-color="#7c2d12"/>
+    </radialGradient>
+    <radialGradient id="shadow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#000" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tile"><rect width="64" height="64" rx="15"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="url(#sky)"/>
+    <path d="M0 50 64 50M0 57 64 57M14 40 2 64M26 40 22 64M38 40 42 64M50 40 62 64" stroke="#a78bfa" stroke-opacity="0.35" stroke-width="1"/>
+    <ellipse cx="33" cy="46" rx="16" ry="4" fill="url(#shadow)"/>
+    <circle cx="31" cy="28" r="15" fill="url(#ball)"/>
+    <ellipse cx="25.5" cy="21.5" rx="4.5" ry="3" fill="#fff" fill-opacity="0.8" transform="rotate(-30 25.5 21.5)"/>
+  </g>
+</svg>

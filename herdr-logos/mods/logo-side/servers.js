@@ -1,0 +1,193 @@
+// Servers: programs in Herdr terminals that listen on a TCP port, shown under the
+// agents list with their project's logo. Click a row to go to its terminal, the
+// arrow to open it in the browser.
+//
+// How a server is found, every few seconds while the window shows:
+//   1. `lsof` lists every TCP socket in LISTEN state this user owns, with its pid.
+//   2. `ps` gives the process tree. Each listener is walked up its ancestors until
+//      one is a Herdr terminal's own process (its shell); that terminal owns it.
+//      Listeners outside Herdr's terminals are left out.
+//   3. A chain through an agent (Claude Code, omp, Codex, ...) is left out: their MCP
+//      helpers, IDE bridges and anything an agent starts on its own are the agent's.
+//   4. detect.js names it from the chain (vite, next.js, uvicorn, rails, postgres, ...),
+//      drops Node's debugger port, and worker processes sharing one port count once.
+//   5. Docker: a terminal running `docker compose up` / `docker run` gets the
+//      containers it started (matched by compose folder or image), with their ports.
+//   6. The server's folder gives the project: its name and logo.
+// Only this computer's terminals are looked at.
+
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { exec, hc, run, terminals, panes, window, checking } from "herdr";
+import { Logos } from "./logos.js";
+import { spaceMark } from "./spaces.js";
+import { nameOf, isAgent, serverPorts, dockerContainers, containerName } from "./detect.js";
+
+const EVERY = 3000;
+const DOCKER = /(^|\/)(docker|podman)(\s+compose)?\s.*\b(up|run|start|watch)\b|(^|\/)docker-compose\s.*\bup\b/;
+const base = (p) => (p ?? "").replace(/\/+$/, "").split("/").pop();
+
+// "-Fpn" output -> Map pid -> [names].
+function lsofFields(text) {
+  const out = new Map();
+  let pid = null;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line.startsWith("n") && pid) (out.get(pid) ?? out.set(pid, []).get(pid)).push(line.slice(1));
+  }
+  return out;
+}
+
+export class ServerList {
+  constructor(cx) {
+    this.list = [];      // [{ key, terminal, pid, tool, ports, cwd }]
+    this.rootPid = {};   // terminal address -> its process id
+    this.logos = new Logos();
+    this.busy = false;
+    if (checking()) return;
+    this.refresh(cx);
+    cx.timer.every(EVERY, (cx) => { if (window()?.visible) this.refresh(cx); });
+    // Logo lookups the rows ask for while drawing.
+    cx.timer.every(500, (cx) => this.logos.start(cx));
+  }
+
+  refresh(cx) {
+    if (this.busy) return;
+    this.busy = true;
+    cx.spawn(async (cx) => {
+      try {
+        const next = await this.scan();
+        if (JSON.stringify(next) !== JSON.stringify(this.list)) { this.list = next; cx.notify(); }
+      } catch {}
+      this.busy = false;
+    });
+  }
+
+  async scan() {
+    // Running terminals on this computer, and their shells' process ids (asked once each).
+    const live = terminals().filter((t) => t.state === "live" && !String(t.address).includes("/"));
+    const known = new Set(live.map((t) => t.address));
+    for (const a of Object.keys(this.rootPid)) if (!known.has(a)) delete this.rootPid[a];
+    await Promise.all(live.filter((t) => !this.rootPid[t.address]).map(async (t) => {
+      const r = await hc(["get", t.address, "--json"]);
+      if (r.code === 0) this.rootPid[t.address] = JSON.parse(r.stdout).pid;
+    }));
+    const roots = new Map(live.filter((t) => this.rootPid[t.address]).map((t) => [this.rootPid[t.address], t.address]));
+    if (!roots.size) return [];
+
+    const [ls, ps] = await Promise.all([
+      exec("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], { timeout: 8000 }),
+      exec("ps", ["-axo", "pid=,ppid=,args="], { timeout: 8000 }),
+    ]);
+    const procs = new Map();
+    for (const line of ps.stdout.split("\n")) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+      if (m) procs.set(Number(m[1]), { ppid: Number(m[2]), args: m[3] });
+    }
+    // A process's chain up to its terminal's shell: { terminal, chain } or null
+    // (outside Herdr, or under an agent).
+    const owner = (pid) => {
+      const chain = [];
+      for (let at = pid, depth = 0; at > 1 && depth < 60; depth++) {
+        if (roots.has(at)) return { terminal: roots.get(at), chain };
+        const proc = procs.get(at);
+        if (!proc || isAgent(proc.args)) return null;
+        chain.push(proc.args);
+        at = proc.ppid;
+      }
+      return null;
+    };
+
+    const found = new Map(); // terminal + ports -> server (workers sharing a port count once)
+    for (const [pid, names] of lsofFields(ls.stdout)) {
+      const own = owner(pid);
+      if (!own || !own.chain.length) continue;
+      const raw = [...new Set(names.map((n) => Number(/:(\d+)$/.exec(n)?.[1])).filter(Boolean))].sort((a, b) => a - b);
+      const ports = serverPorts(raw, own.chain[0]);
+      if (!ports.length) continue;
+      const key = `${own.terminal}:${ports.join(",")}`;
+      const prev = found.get(key);
+      // Keep the process nearest the shell (a master, not its workers).
+      if (!prev || own.chain.length < prev.depth)
+        found.set(key, { key, terminal: own.terminal, pid, tool: nameOf(own.chain), ports, depth: own.chain.length });
+    }
+
+    // Docker: containers started from a terminal (compose up, run), listed with that terminal.
+    const dockers = [];
+    for (const [pid, proc] of procs) if (DOCKER.test(proc.args)) {
+      const own = owner(pid);
+      if (own) dockers.push({ pid, terminal: own.terminal, args: proc.args });
+    }
+
+    const servers = [...found.values()];
+    const pids = [...servers.map((s) => s.pid), ...dockers.map((d) => d.pid)];
+    const cwd = pids.length ? lsofFields((await exec("lsof", ["-a", "-d", "cwd", "-p", pids.join(","), "-Fpn"], { timeout: 8000 })).stdout) : new Map();
+    for (const s of servers) { s.cwd = cwd.get(s.pid)?.[0] ?? null; delete s.depth; }
+
+    if (dockers.length) {
+      try {
+        const r = await exec("docker", ["ps", "--format", "{{json .}}"], { timeout: 5000 });
+        const containers = r.code === 0 ? dockerContainers(r.stdout) : [];
+        const taken = new Set();
+        for (const d of dockers) {
+          const dir = cwd.get(d.pid)?.[0] ?? null;
+          for (const c of containers) {
+            if (taken.has(c.id)) continue;
+            const inFolder = c.folder && dir && (c.folder === dir || c.folder.startsWith(dir + "/") || dir.startsWith(c.folder + "/"));
+            const byRun = !c.folder && (d.args.includes(` ${c.image}`) || d.args.includes(` ${c.image.replace(/:[^/]*$/, "")}`) || d.args.includes(`--name ${c.name}`) || d.args.includes(`--name=${c.name}`));
+            if (!inFolder && !byRun) continue;
+            taken.add(c.id);
+            servers.push({ key: `${d.terminal}:docker:${c.id}`, terminal: d.terminal, pid: d.pid, tool: containerName(c), ports: c.ports, cwd: c.folder ?? dir, docker: true });
+          }
+        }
+      } catch {}
+    }
+    return servers.sort((a, b) => a.ports[0] - b.ports[0]);
+  }
+
+  // A project's name: its checkout's folder, with the app folder when it runs deeper in (a monorepo).
+  name(s) {
+    if (!s.cwd) return s.tool;
+    const root = this.logos.found[s.cwd]?.root;
+    if (!root || root === s.cwd) return base(s.cwd);
+    return `${base(root)} · ${base(s.cwd)}`;
+  }
+
+  go(s) {
+    const pane = panes().find((p) => p.terminal === s.terminal);
+    run(pane ? "pane.focus" : "terminal.peek", { terminal: s.terminal });
+  }
+
+  rows(t, narrow) {
+    if (!this.list.length) return null;
+    const focusedTerminal = panes().find((p) => p.focused)?.terminal;
+    const items = this.list.map((s, i) => {
+      const mark = spaceMark(this.logos.of({ machine: null }, s.cwd), this.name(s), t, t.ansi2, narrow ? 18 : 16);
+      const on = s.terminal === focusedTerminal;
+      const url = `http://localhost:${s.ports[0]}`;
+      const ports = `:${s.ports.join(", :")}`;
+      if (narrow) return h_flex().id(`server-${s.key}`).h(30).flex_none().justify_center().items_center().rounded(6)
+        .hover((st) => st.bg(t.hover)).cursor_pointer().tooltip(`${this.name(s)} · ${s.tool} · ${ports}`)
+        .on_click(() => this.go(s)).child(mark);
+      return h_flex().id(`server-${s.key}`).h(38).flex_none().px(8).gap(9).items_center()
+        .when(i === 0, (el) => el.rounded_t(7)).when(i === this.list.length - 1, (el) => el.rounded_b(7))
+        .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
+        .cursor_pointer().on_click(() => this.go(s))
+        .child(mark)
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(13).text_color(on ? t.foreground : t.muted).child(this.name(s)))
+          .child(h_flex().gap(5).text_size(11.5).text_color(t.dim).min_w(0)
+            .child(div().flex_none().text_color(s.docker ? t.ansi4 : t.ansi2).child(s.docker ? `${s.tool} · docker` : s.tool))
+            .child(div().min_w(0).truncate().child(ports))))
+        .child(div().id(`server-open-${s.key}`).flex_none().size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
+          .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(`Open ${url}`).accessibility_label(`Open ${url}`)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); exec("open", [url]); })
+          .child(svg("mods/logo-side/arrow-up-right.svg").size(13)));
+    });
+    return v_flex().flex_none().max_h(narrow ? 200 : 240).border_t(1).border_color(t.border).pt(4)
+      .when(!narrow, (el) => el.child(h_flex().h(28).flex_none().px(16).gap(6).items_center().text_size(11.5).font_medium().text_color(t.dim)
+        .child("Servers").child(div().opacity(0.8).child(String(this.list.length)))))
+      .child(v_flex().id("sheet-servers").flex_1().min_h(0).px(narrow ? 0 : 8).pb(6).overflow_y_scrollbar().mode("hover").children(items));
+  }
+}

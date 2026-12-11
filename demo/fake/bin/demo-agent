@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""A stand-in coding agent for screenshots: draws a made-up session with the agent's input box and
+status line at the bottom, reports its status to Herdr the way real agents do (OSC 7501), then waits.
+Usage: demo-agent <session> <state>"""
+import os, signal, subprocess, sys, time
+
+DIM, BOLD, OFF = "\x1b[2m", "\x1b[1m", "\x1b[0m"
+ORANGE, GREEN, RED, BLUE, GREY, CYAN = "\x1b[38;5;173m", "\x1b[32m", "\x1b[31m", "\x1b[34m", "\x1b[90m", "\x1b[36m"
+
+SESSIONS = {
+    "refunds": ("claude-code", "Add partial refunds to orders", f"""
+{GREY}>{OFF} add partial refunds to the orders API, with tests
+
+{ORANGE}●{OFF} I'll add a {BOLD}POST /orders/:id/refunds{OFF} route that accepts an amount up to the
+  captured total, then cover it with tests.
+
+{ORANGE}●{OFF} {BOLD}Read{OFF}(src/routes/orders.js)
+  {GREY}└ Read 84 lines{OFF}
+
+{ORANGE}●{OFF} {BOLD}Update{OFF}(src/routes/orders.js)
+  {GREY}└ Added 31 lines, removed 2 lines{OFF}
+     {GREEN}+ router.post("/:id/refunds", async (req, res) => {{{OFF}
+     {GREEN}+   const order = await orders.find(req.params.id);{OFF}
+     {GREEN}+   const amount = Number(req.body.amount);{OFF}
+     {GREEN}+   if (!(amount > 0) || amount > order.captured - order.refunded){OFF}
+     {GREEN}+     return res.status(422).json({{ error: "amount out of range" }});{OFF}
+
+{ORANGE}●{OFF} {BOLD}Bash{OFF}(npm test -- orders)
+  {GREY}└ 18 passed, 1 failed{OFF}
+     {RED}✕ refunds › rejects a refund larger than what is left{OFF}
+
+{ORANGE}✻{OFF} {ORANGE}Fixing the remaining-amount check…{OFF} {GREY}(1m 12s · ↓ 2.4k tokens · esc to interrupt){OFF}
+""", "input"),
+    "checkout": ("claude-code", "Redesign the checkout summary", f"""
+{GREY}>{OFF} the checkout summary should show savings and delivery date
+
+{ORANGE}●{OFF} {BOLD}Read{OFF}(src/components/CheckoutSummary.tsx)
+  {GREY}└ Read 126 lines{OFF}
+
+{ORANGE}●{OFF} {BOLD}Update{OFF}(src/components/CheckoutSummary.tsx)
+  {GREY}└ Added 22 lines, removed 9 lines{OFF}
+
+{ORANGE}●{OFF} I'd like to run the visual tests, which update snapshots.
+""", "permission"),
+    "bvh": ("codex", "Speed up the BVH build", f"""
+{GREY}›{OFF} make the BVH build faster, it's the slowest part of the frame
+
+{BOLD}• Profiled{OFF} the build: 71% of the time goes to sorting by centroid on every split.
+
+{BOLD}• Edited{OFF} src/bvh.rs {GREEN}+48{OFF} {RED}-19{OFF}
+  Binned SAH with 16 buckets instead of a full sort per node.
+
+{BOLD}• Ran{OFF} cargo bench bvh
+  build/sponza      {GREEN}412 ms → 96 ms   (-77%){OFF}
+  build/bunny       {GREEN} 38 ms →  9 ms   (-76%){OFF}
+  render/sponza     {GREY}unchanged{OFF}
+
+{BOLD}Done.{OFF} The binned build is 4.3x faster and renders the same images.
+""", "codex"),
+    "notes": ("claude-code", "Weekly notes", f"""
+{GREY}>{OFF} summarise this week's notes into weekly.md
+
+{ORANGE}●{OFF} {BOLD}Write{OFF}(weekly.md)
+  {GREY}└ Wrote 34 lines{OFF}
+
+{ORANGE}●{OFF} Done: three themes this week (refunds, checkout, the renderer), with open
+  questions listed at the end.
+""", "input"),
+}
+
+
+def branch():
+    r = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+def place():
+    home = os.environ.get("HOME", "")
+    cwd = os.getcwd()
+    return "~" + cwd[len(home):] if home and cwd.startswith(home) else cwd
+
+
+def bottom(kind, cols):
+    """The lines pinned to the bottom of the screen, and where the cursor rests (index, column)."""
+    rule = GREY + "─" * cols + OFF
+    where, br = place(), branch()
+    if kind == "input":
+        status = f"  {CYAN}{where}{OFF}  {BLUE}{br}{OFF}  {GREY}Opus 5.5 · ctx 38% · $1.42{OFF}"
+        return [rule, f"{BOLD}❯{OFF} ", rule, status, f"  {GREY}⏵⏵ accept edits on (shift+tab to cycle){OFF}"], (1, 3)
+    if kind == "permission":
+        return [
+            rule,
+            f" {BOLD}Bash command{OFF}",
+            "",
+            "   npx playwright test checkout --update-snapshots",
+            f"   {GREY}Update the checkout screenshots{OFF}",
+            "",
+            " Do you want to proceed?",
+            f" {BLUE}❯ 1. Yes{OFF}",
+            "   2. Yes, and don't ask again for npx playwright test",
+            "   3. No, and tell Claude what to do differently (esc)",
+            "",
+        ], None
+    box = "─" * max(0, cols - 2)
+    return [
+        f"{GREY}╭{box}╮{OFF}",
+        f"{GREY}│{OFF} {BOLD}›{OFF} {GREY}Ask Codex to do anything{OFF}" + " " * max(0, cols - 30) + f"{GREY}│{OFF}",
+        f"{GREY}╰{box}╯{OFF}",
+        f"  {GREY}⏎ send   ⇧⏎ newline   ⌃T transcript   ⌃C quit   {where}   82% context left{OFF}",
+    ], (1, 5)
+
+
+name, state = sys.argv[1], sys.argv[2]
+app, title, text, kind = SESSIONS[name]
+out = sys.stdout
+
+
+def draw(*_):
+    cols, rows = os.get_terminal_size()
+    lines, cursor = bottom(kind, cols)
+    out.write(f"\x1b]0;{title}\x07\x1b[2J\x1b[H")
+    out.write(text.lstrip("\n").replace("\n", "\r\n"))
+    top = rows - len(lines) + 1
+    for i, line in enumerate(lines):
+        out.write(f"\x1b[{top + i};1H\x1b[2K{line}")
+    if cursor:
+        out.write(f"\x1b[{top + cursor[0]};{cursor[1]}H\x1b[?25h")
+    else:
+        out.write("\x1b[?25l")
+    out.flush()
+
+
+signal.signal(signal.SIGWINCH, draw)
+signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
+draw()
+while True:
+    detail = ":kind=permission" if state == "blocked" else ""
+    out.write(f"\x1b7\x1b]7501;state={state}:app={app}:msg={title}{detail}\x07\x1b8")
+    out.flush()
+    time.sleep(5)

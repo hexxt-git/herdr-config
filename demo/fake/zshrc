@@ -1,0 +1,2 @@
+PROMPT='%F{8}%~%f %F{blue}>%f '
+unsetopt BEEP

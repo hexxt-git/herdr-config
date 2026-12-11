@@ -1,0 +1,6 @@
+{
+  "programs": {
+    "herdr-video": { "name": "Video", "icon": "mods/viewer/video.svg", "tint": true, "match": ["herdr-video"] }
+  },
+  "interpreters": ["Python"]
+}

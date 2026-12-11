@@ -1,0 +1,583 @@
+#!/usr/bin/env python3
+"""Plays a video inside a Herdr terminal tab; the terminal shows only the picture.
+
+Frames come from ffmpeg as raw RGB and are drawn with the Kitty graphics protocol; sound comes from
+ffplay with no window. The clock is the wall clock from the last (re)start, so seeking restarts both
+at the new position. Frames alternate between two image ids: each new frame is placed before the
+previous one is deleted, so the picture is never briefly empty.
+
+The controls are the `video-bar` mod, a native bar floating over the bottom of the tab. The two talk
+through files in mods/viewer/.state/video/, named after this terminal:
+  <id>.json  what the bar shows: position, playing, volume, speed, subtitles (written on change)
+  <id>.cmd   a pipe the bar writes commands to, one per line: toggle, seek <s>, volume <0-100>,
+             mute, speed <x>, captions, sub <id|off>, audio <n>, loop, step <±1>,
+             hover <s> <px from centre>, unhover
+The rows under the picture stay empty for the bar. Keys still work in the terminal: space/k
+play-pause, left/right or j/l 5 s, shift+arrows 15 s, up/down volume, m mute, 0-9 jump, ,/. one frame,
+</> speed, c subtitles, q/Esc quit. Where it stopped is kept for next time.
+"""
+import argparse, base64, fcntl, json, os, queue, re, select, signal, struct, subprocess, sys, termios, threading, time, tty, zlib
+
+p = argparse.ArgumentParser()
+p.add_argument("path")
+p.add_argument("--start", type=float, default=None)
+args = p.parse_args()
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# Shared with the viewer mod: { pos: {path: seconds}, loop, speed }.
+STATE = os.path.join(HERE, ".state", "media.json")
+VIDEO_DIR = os.path.join(HERE, ".state", "video")
+TERMINAL = os.environ.get("HC_TERMINAL_ID") or f"pid{os.getpid()}"
+LIVE = os.path.join(VIDEO_DIR, f"{TERMINAL}.json")
+PIPE = os.path.join(VIDEO_DIR, f"{TERMINAL}.cmd")
+SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
+# Height kept free under the picture for the floating bar (px at zoom 1, with its margin).
+BAR_PX = 132
+
+
+def read_state():
+    try:
+        with open(STATE) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    data.setdefault("pos", {})
+    return data
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def save_position(seconds):
+    data = read_state()
+    if seconds > 1:
+        data["pos"][args.path] = round(seconds)
+    else:
+        data["pos"].pop(args.path, None)
+    write_json(STATE, data)
+
+
+out = sys.stdout.buffer
+LOG = os.environ.get("HERDR_VIDEO_LOG")
+def log(*parts):
+    if LOG:
+        with open(LOG, "a") as f:
+            f.write(" ".join(str(p) for p in parts) + "\n")
+
+def w(s):
+    out.write(s.encode() if isinstance(s, str) else s)
+
+info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", args.path],
+                                 capture_output=True, text=True).stdout or "{}")
+video = next((s for s in info.get("streams", []) if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")), None)
+has_audio = any(s.get("codec_type") == "audio" for s in info.get("streams", []))
+if not video:
+    print("No video stream in this file.")
+    sys.exit(1)
+duration = float(info.get("format", {}).get("duration") or video.get("duration") or 0)
+vw, vh = int(video["width"]), int(video["height"])
+rot = 0
+for d in video.get("side_data_list", []):
+    rot = int(d.get("rotation", rot) or 0)
+if abs(rot) % 180 == 90:
+    vw, vh = vh, vw
+num, _, den = (video.get("avg_frame_rate") or "24/1").partition("/")
+fps = min(30.0, float(num) / float(den or 1)) if float(num or 0) else 24.0
+TEXT_SUBS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
+
+
+def track_label(s, n, kind):
+    tags = s.get("tags", {})
+    lang = tags.get("language")
+    name = tags.get("title") or (lang.upper() if lang and lang != "und" else None) or f"{kind} {n + 1}"
+    return f"{name} ({lang})" if lang and lang != "und" and tags.get("title") else name
+
+
+AUDIO_TRACKS = [track_label(s, n, "Track") for n, s in enumerate(s for s in info.get("streams", []) if s.get("codec_type") == "audio")]
+# Subtitle choices: "file" for a .srt/.vtt beside the video, else the index among the file's subtitle streams.
+SUB_TRACKS = [(str(n), track_label(s, n, "Subtitles")) for n, s in enumerate(s for s in info.get("streams", []) if s.get("codec_type") == "subtitle")
+              if s.get("codec_name") in TEXT_SUBS]
+SIDECAR = next((os.path.splitext(args.path)[0] + ext for ext in (".srt", ".vtt", ".en.srt")
+                if os.path.exists(os.path.splitext(args.path)[0] + ext)), None)
+if SIDECAR:
+    SUB_TRACKS.insert(0, ("file", os.path.basename(SIDECAR)))
+
+
+def parse_cues(text):
+    """SRT or WebVTT text to [(start, end, line)], tags dropped and lines joined."""
+    def secs(t):
+        h, m, s = (["0"] + t.replace(",", ".").split(":"))[-3:]
+        return int(h) * 3600 + int(m) * 60 + float(s)
+    cues = []
+    for block in text.replace("\r", "").split("\n\n"):
+        lines = [l for l in block.split("\n") if l.strip()]
+        at = next((i for i, l in enumerate(lines) if "-->" in l), None)
+        if at is None:
+            continue
+        a, _, b = lines[at].partition("-->")
+        body = " ".join(lines[at + 1:])
+        body = re.sub(r"\{\\[^}]*\}|<[^>]+>", "", body).replace("\\N", " ").strip()
+        try:
+            if body:
+                cues.append((secs(a.strip()), secs(b.strip().split(" ")[0]), body))
+        except ValueError:
+            pass
+    return cues
+
+
+def load_cues(choice):
+    """Cues for a SUB_TRACKS id: "file" is the sidecar, a number the file's own subtitle stream."""
+    if choice is None:
+        return []
+    if choice == "file":
+        with open(SIDECAR, encoding="utf-8", errors="replace") as f:
+            return parse_cues(f.read())
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", args.path, "-map", f"0:s:{choice}", "-f", "srt", "-"],
+                       capture_output=True, text=True, errors="replace")
+    return parse_cues(r.stdout)
+
+
+def kitty(head, data, at):
+    """Sends one image: zlib-compressed RGB, chunked as the protocol asks, placed at (row, col)."""
+    payload = base64.standard_b64encode(zlib.compress(data, 1))
+    w(f"\x1b7\x1b[{at[0]};{at[1]}H")
+    chunks = [payload[i:i + 4096] for i in range(0, len(payload), 4096)] or [b""]
+    for n, chunk in enumerate(chunks):
+        more = 1 if n < len(chunks) - 1 else 0
+        w(b"\x1b_G" + (f"{head},q=2,o=z,m={more}" if n == 0 else f"m={more}").encode() + b";" + chunk + b"\x1b\\")
+    w("\x1b8")
+
+
+class Player:
+    FRAME_IDS = (7, 9)
+    THUMB_ID = 8
+
+    def __init__(self):
+        start = args.start
+        if start is None:
+            saved = float(read_state()["pos"].get(args.path, 0))
+            start = saved if saved < duration - 2 else 0.0
+        self.pos = min(max(0.0, start), duration)
+        self.speed = 1
+        self.playing = False
+        self.started_wall = 0.0
+        self.started_pos = 0.0
+        self.volume = 100
+        self.muted = False
+        self.decoder = None
+        self.audio = None
+        self.frames = queue.Queue(maxsize=3)
+        self.pending = None
+        self.generation = 0
+        self.cues = []
+        self.captions = True
+        self.sub = SUB_TRACKS[0][0] if SUB_TRACKS else None
+        self.audio_track = 0
+        self.loop = bool(read_state().get("loop", False))
+        self.shown_id = None
+        self.hover = None
+        self.thumb_want = threading.Event()
+        self.thumb_ready = None
+        self.thumb_shown = False
+        self.dirty = True
+        self.layout()
+        threading.Thread(target=self.thumb_worker, daemon=True).start()
+        threading.Thread(target=self.fetch_cues, daemon=True).start()
+
+    def fetch_cues(self):
+        choice = self.sub
+        cues = load_cues(choice)
+        if choice == self.sub:
+            self.cues = cues
+            self.dirty = True
+
+    def choose_sub(self, choice):
+        self.sub = None if choice == "off" else choice
+        self.captions = self.sub is not None
+        self.cues = []
+        self.dirty = True
+        threading.Thread(target=self.fetch_cues, daemon=True).start()
+
+    # ---- what the bar reads ----
+    def publish(self):
+        self.dirty = False
+        write_json(LIVE, {
+            "path": args.path, "duration": duration, "pos": self.now(), "at": time.time(), "playing": self.playing,
+            "speed": self.speed, "volume": self.volume, "muted": self.muted, "captions": self.captions,
+            "cues": self.cues, "fps": fps, "loop": self.loop,
+            "subs": [{"id": i, "label": l} for i, l in SUB_TRACKS], "sub": self.sub if self.captions else None,
+            "audio_tracks": AUDIO_TRACKS, "audio_track": self.audio_track,
+        })
+
+    # ---- geometry ----
+    def layout(self):
+        size = fcntl.ioctl(sys.stdout.fileno(), termios.TIOCGWINSZ, b"\0" * 8)
+        rows, cols, xpx, ypx = struct.unpack("HHHH", size)
+        self.rows, self.cols = max(rows, 6), max(cols, 20)
+        self.cw = xpx / cols if xpx and cols else 9.0
+        self.ch = ypx / rows if ypx and rows else 19.0
+        self.bar_rows = max(2, int(-(-BAR_PX // self.ch)))
+        area_rows = max(2, self.rows - self.bar_rows - 1)
+        # Herdr drops a placement that spans the terminal's full width, so keep a column free each side.
+        area_cols = self.cols - 2
+        scale = min(area_cols * self.cw / vw, area_rows * self.ch / vh)
+        self.c = max(1, round(vw * scale / self.cw))
+        self.r = max(1, round(vh * scale / self.ch))
+        self.col0 = (self.cols - self.c) // 2
+        self.row0 = 1 + (area_rows - self.r) // 2
+        self.dw = max(2, min(1280, int(vw * scale)) // 2 * 2)
+        self.dh = max(2, round(self.dw * vh / vw / 2) * 2)
+        log("layout", self.rows, self.cols, xpx, ypx, "cells", self.c, self.r, "at", self.row0, self.col0, "decode", self.dw, self.dh)
+
+    # ---- clock ----
+    def now(self):
+        return min(duration, self.started_pos + (time.monotonic() - self.started_wall) * self.speed) if self.playing else self.pos
+
+    def start(self, at=None):
+        if at is not None:
+            self.pos = max(0.0, min(duration, at))
+        if self.pos >= duration - 0.05:
+            self.pos = 0.0
+        self.stop_procs()
+        self.generation += 1
+        gen = self.generation
+        self.frames = queue.Queue(maxsize=3)
+        self.pending = None
+        self.decoder = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-ss", f"{self.pos:.3f}", "-i", args.path, "-an", "-vf",
+             f"fps={fps},scale={self.dw}:{self.dh}:flags=bilinear", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        threading.Thread(target=self.read_frames, args=(self.decoder, gen, self.frames, self.pos), daemon=True).start()
+        if has_audio:
+            vol = 0 if self.muted else self.volume
+            self.audio = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", str(vol), "-ast", f"a:{self.audio_track}",
+                                           "-ss", f"{self.pos:.3f}", "-af", f"atempo={self.speed}", args.path],
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.started_pos, self.started_wall, self.playing = self.pos, time.monotonic(), True
+        self.dirty = True
+
+    def pause(self):
+        self.pos = self.now()
+        self.playing = False
+        self.stop_procs()
+        self.dirty = True
+        save_position(0 if self.pos >= duration - 1 else self.pos)
+
+    def set_speed(self, value):
+        self.speed = min(SPEEDS, key=lambda s: abs(s - value))
+        self.dirty = True
+        if self.playing:
+            self.start(self.now())
+
+    def step_speed(self, by):
+        i = SPEEDS.index(self.speed) if self.speed in SPEEDS else 2
+        self.set_speed(SPEEDS[max(0, min(len(SPEEDS) - 1, i + by))])
+
+    # One frame back or forward while paused.
+    def frame_step(self, by):
+        if self.playing:
+            self.pause()
+        self.pos = max(0.0, min(duration - 0.05, self.pos + by / fps))
+        self.dirty = True
+        self.still()
+
+    def stop_procs(self):
+        for proc in (self.decoder, self.audio):
+            if proc and proc.poll() is None:
+                proc.kill()
+        self.decoder = self.audio = None
+
+    def read_frames(self, proc, gen, frames, origin):
+        size, i = self.dw * self.dh * 3, 0
+        while gen == self.generation:
+            data = proc.stdout.read(size)
+            if not data or len(data) < size:
+                log("decoder ended after", i, "frames; last read", len(data or b""))
+                break
+            try:
+                frames.put((origin + i / fps, data), timeout=2)
+            except queue.Full:
+                pass
+            i += 1
+
+    def seek(self, to):
+        was = self.playing
+        self.pause()
+        self.pos = max(0.0, min(duration - 0.05, to))
+        if was:
+            self.start()
+        else:
+            self.still()
+
+    def still(self):
+        data = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{self.pos:.3f}", "-i", args.path, "-frames:v", "1", "-vf",
+                               f"scale={self.dw}:{self.dh}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        if len(data) >= self.dw * self.dh * 3:
+            self.draw_frame(data[: self.dw * self.dh * 3])
+
+    # ---- drawing ----
+    def draw_frame(self, data):
+        # Double buffering: the new frame goes in under the other id, then the old one is deleted.
+        new = self.FRAME_IDS[1] if self.shown_id == self.FRAME_IDS[0] else self.FRAME_IDS[0]
+        kitty(f"a=T,f=24,s={self.dw},v={self.dh},i={new},p=1,c={self.c},r={self.r},z=0,C=1", data, (self.row0 + 1, self.col0 + 1))
+        if self.shown_id is not None:
+            w(f"\x1b_Ga=d,d=i,i={self.shown_id},q=2\x1b\\")
+        self.shown_id = new
+        out.flush()
+
+    def redraw_all(self):
+        w("\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J")
+        self.shown_id = None
+        self.thumb_shown = False
+        self.layout()
+        out.flush()
+
+    # ---- hover preview, asked for by the bar ----
+    def thumb_size(self):
+        tc = min(18, max(8, self.cols // 4))
+        tw = max(2, int(tc * self.cw) // 2 * 2)
+        th = max(2, round(tw * vh / vw / 2) * 2)
+        tr = max(1, round(th / self.ch))
+        return tc, tr, tw, th
+
+    def thumb_worker(self):
+        while True:
+            self.thumb_want.wait()
+            self.thumb_want.clear()
+            want = self.hover
+            if want is None:
+                continue
+            _tc, _tr, tw, th = self.thumb_size()
+            data = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{want[0]:.2f}", "-i", args.path, "-frames:v", "1", "-vf",
+                                   f"scale={tw}:{th}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+            if len(data) >= tw * th * 3 and self.hover == want:
+                self.thumb_ready = (want, tw, th, data[: tw * th * 3])
+
+    # Drawn from the main loop only, so its escape codes never interleave with a frame's.
+    def draw_thumb(self):
+        ready, self.thumb_ready = self.thumb_ready, None
+        if not ready or ready[0] != self.hover:
+            return
+        (t, dx), tw, th, data = ready
+        tc, tr, *_ = self.thumb_size()
+        # dx is the pointer's offset in px from the bar's centre, which is the terminal's centre.
+        col = int(self.cols / 2 + dx / self.cw)
+        c0 = max(1, min(self.cols - tc - 1, col - tc // 2))
+        r0 = max(1, self.rows - self.bar_rows - tr)
+        kitty(f"a=T,f=24,s={tw},v={th},i={self.THUMB_ID},p=1,c={tc},r={tr},z=1,C=1", data, (r0, c0 + 1))
+        self.thumb_shown = True
+        out.flush()
+
+    def clear_thumb(self):
+        self.hover = None
+        if self.thumb_shown:
+            w(f"\x1b_Ga=d,d=i,i={self.THUMB_ID},q=2\x1b\\")
+            out.flush()
+            self.thumb_shown = False
+
+    # ---- commands ----
+    def toggle(self):
+        if self.playing:
+            self.pause()
+        else:
+            self.start()
+
+    def mute(self):
+        self.muted = not self.muted
+        self.dirty = True
+        if self.playing:
+            self.start(self.now())
+
+    def set_volume(self, v):
+        self.volume = max(0, min(100, int(v)))
+        self.muted = False
+        self.dirty = True
+        if self.playing:
+            self.start(self.now())
+
+    def command(self, line):
+        parts = line.split()
+        if not parts:
+            return
+        name, rest = parts[0], parts[1:]
+        try:
+            if name == "toggle":
+                self.toggle()
+            elif name == "seek":
+                self.seek(float(rest[0]))
+            elif name == "volume":
+                self.set_volume(float(rest[0]))
+            elif name == "mute":
+                self.mute()
+            elif name == "speed":
+                self.set_speed(float(rest[0]))
+            elif name == "captions":
+                if self.sub is None and SUB_TRACKS:
+                    self.choose_sub(SUB_TRACKS[0][0])
+                else:
+                    self.captions = not self.captions
+                    self.dirty = True
+            elif name == "sub":
+                self.choose_sub(rest[0])
+            elif name == "audio":
+                self.audio_track = max(0, min(len(AUDIO_TRACKS) - 1, int(rest[0])))
+                self.dirty = True
+                if self.playing:
+                    self.start(self.now())
+            elif name == "loop":
+                self.loop = not self.loop
+                self.dirty = True
+                data = read_state()
+                data["loop"] = self.loop
+                write_json(STATE, data)
+            elif name == "step":
+                self.frame_step(int(rest[0]))
+            elif name == "hover":
+                self.hover = (round(float(rest[0]), 1), float(rest[1]))
+                self.thumb_want.set()
+            elif name == "unhover":
+                self.clear_thumb()
+        except (IndexError, ValueError):
+            log("bad command", line)
+
+
+def main():
+    pl = Player()
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    tty.setraw(fd)
+    resized = threading.Event()
+    signal.signal(signal.SIGWINCH, lambda *_: resized.set())
+    # Closing the tab hangs up the terminal: exit through `finally` so the position is saved and the
+    # bar's files are removed.
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, lambda *_: sys.exit(0))
+    os.makedirs(VIDEO_DIR, exist_ok=True)
+    if os.path.exists(PIPE):
+        os.unlink(PIPE)
+    os.mkfifo(PIPE)
+    # Read-write, so the pipe never reports end-of-file between the bar's writes.
+    pipe = os.open(PIPE, os.O_RDWR | os.O_NONBLOCK)
+    pipe_buf = b""
+    w(f"\x1b]0;{os.path.basename(args.path)}\x07\x1b[?25l\x1b[?1000h\x1b[?1006h\x1b[2J")
+    try:
+        pl.start()
+        last_publish = 0.0
+        buf = b""
+        while True:
+            if resized.is_set():
+                resized.clear()
+                was = pl.playing
+                pl.pause()
+                pl.redraw_all()
+                pl.start() if was else pl.still()
+            timeout = 0.25
+            if pl.playing:
+                # Draw the newest frame that is due; frames that are already late are skipped.
+                now, due = pl.now(), None
+                while True:
+                    if pl.pending is None:
+                        try:
+                            pl.pending = pl.frames.get_nowait()
+                        except queue.Empty:
+                            break
+                    if pl.pending[0] > now + 0.5 / fps:
+                        break
+                    due, pl.pending = pl.pending[1], None
+                if due is not None:
+                    pl.draw_frame(due)
+                timeout = max(0.0, pl.pending[0] - pl.now()) if pl.pending else 1 / fps
+                decoded = pl.decoder is None or pl.decoder.poll() is not None
+                if pl.now() >= duration - 0.02 or (decoded and pl.pending is None and pl.frames.empty() and pl.now() > 0.5):
+                    if pl.loop:
+                        pl.start(0.0)
+                    else:
+                        pl.pause()
+                        pl.pos = duration
+            if pl.thumb_ready:
+                pl.draw_thumb()
+            if pl.hover is not None:
+                timeout = min(timeout, 0.05)
+            # The bar computes the moving position itself; a periodic write only corrects drift.
+            if pl.dirty or (pl.playing and time.monotonic() - last_publish > 2):
+                pl.publish()
+                last_publish = time.monotonic()
+            r, _, _ = select.select([fd, pipe], [], [], timeout)
+            if pipe in r:
+                try:
+                    pipe_buf += os.read(pipe, 4096)
+                except BlockingIOError:
+                    pass
+                *lines, pipe_buf = pipe_buf.split(b"\n")
+                for line in lines:
+                    pl.command(line.decode(errors="replace"))
+            if fd not in r:
+                continue
+            buf += os.read(fd, 1024)
+            if buf == b"\x1b":
+                return
+            while buf:
+                if buf.startswith(b"\x1b[<"):
+                    end = next((i for i, c in enumerate(buf) if c in b"Mm"), -1)
+                    if end < 0:
+                        break
+                    b, x, y = (int(v) for v in buf[3:end].split(b";"))
+                    press = buf[end:end + 1] == b"M"
+                    buf = buf[end + 1:]
+                    if press and b == 0 and pl.row0 < y <= pl.row0 + pl.r:
+                        pl.toggle()
+                    continue
+                for seq, action in [(b"\x1b[1;2C", lambda: pl.seek(pl.now() + 15)), (b"\x1b[1;2D", lambda: pl.seek(pl.now() - 15)),
+                                    (b"\x1b[C", lambda: pl.seek(pl.now() + 5)), (b"\x1b[D", lambda: pl.seek(pl.now() - 5)),
+                                    (b"\x1b[A", lambda: pl.set_volume(pl.volume + 10)), (b"\x1b[B", lambda: pl.set_volume(pl.volume - 10))]:
+                    if buf.startswith(seq):
+                        buf = buf[len(seq):]
+                        action()
+                        break
+                else:
+                    c, buf = buf[:1], buf[1:]
+                    if c in (b"q", b"\x03"):
+                        return
+                    if c in (b" ", b"k"):
+                        pl.toggle()
+                    elif c == b"l":
+                        pl.seek(pl.now() + 5)
+                    elif c == b"j":
+                        pl.seek(pl.now() - 5)
+                    elif c == b"m":
+                        pl.mute()
+                    elif c in (b",", b"."):
+                        pl.frame_step(-1 if c == b"," else 1)
+                    elif c in (b"<", b">"):
+                        pl.step_speed(-1 if c == b"<" else 1)
+                    elif c == b"c":
+                        pl.command("captions")
+                    elif c.isdigit():
+                        pl.seek(duration * int(c) / 10)
+    finally:
+        at = pl.now()
+        pl.stop_procs()
+        for path in (PIPE, LIVE):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        try:
+            save_position(0 if at >= duration - 1 else at)
+        except OSError:
+            pass
+        try:
+            w("\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[0m\x1b[2J\x1b[H")
+            out.flush()
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()
