@@ -1,8 +1,10 @@
 # herdr-config
 
-My setup for [Herdr](https://herdr.dev), the desktop app for terminals and coding agents: a dark,
-borderless layout where every project shows its logo, agents and dev servers live in the sidebar, and
-files open as editable tabs.
+Herdr Code: my setup for [Herdr](https://herdr.dev), the desktop app for terminals and coding agents,
+built to replace VS Code. Files open as editable tabs next to your agents: a code editor with Git blame
+and diffs, a Notion-style Markdown editor, viewers for images, PDFs, tables, databases, archives and
+video, and a Files panel with an explorer, source control, search and pull requests. Agents and dev
+servers live in the sidebar, under each project's logo.
 
 ![Overview: spaces with project logos, agents by status, dev servers, side panels, a "needs you" banner](screenshots/overview.png)
 
@@ -17,8 +19,8 @@ files open as editable tabs.
 
 ## What's in it
 
-The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`](herdr-logos). Its
-[`RECIPE.md`](herdr-logos/RECIPE.md) describes every part in detail.
+The layout is `herdr-code` (a clone of Herdr's main layout), in [`herdr-code/`](herdr-code). Its
+[`RECIPE.md`](herdr-code/RECIPE.md) describes every part in detail.
 
 - **Sidebar** (`logo-side`)
   - A sky behind its top that carries on behind the tab bar: soft, twisted colour streams over a sky lit
@@ -27,7 +29,8 @@ The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`
     "Sky: show every state" in the palette runs through them. The first version is kept in
     `logo-side/.sky-v1.js`.
   - Project logos: found automatically (favicon, icon, logo) or set per folder in `space-logos.json`.
-  - Spaces grouped by folder, worktrees nested under their checkout, git branch and ahead/behind.
+  - Spaces grouped by the folder their project sits in (`~/code/work/api` under "work"), worktrees nested
+    under their checkout, git branch and ahead/behind.
   - Agents grouped by status, with their helpers.
   - **Servers**: dev servers and Docker containers your terminals started, named by tool, with their ports.
 - **Tab row** (`logo-tabs`): program icons, live agent titles, status marks, overflow chips, panel toggles.
@@ -65,7 +68,8 @@ The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`
 - **Look**: themes `hexxt-theme` and `hexxt-ayu`, and the same near-black card for every menu and dialog:
   menus (`my-menu`, `my-new-menu`), toasts (`my-toast`), confirm (`my-confirm`), rename (`my-prompt`),
   new worktree (`my-worktree`), add machine (`my-machine-add`) and Settings (`my-settings`), with a deeper
-  backdrop behind dialogs (`my-scrim`).
+  backdrop behind dialogs (`my-scrim`). Motion is subtle and native: menus drop from the button that
+  opened them, dialogs rise in, and the sidebar and panels fade their contents in.
 
 Also here:
 
@@ -75,10 +79,10 @@ Also here:
 
 ## Install
 
-1. Copy `herdr-logos/layouts`, `herdr-logos/mods` and `herdr-logos/themes` into `~/.config/herdr-app/`.
-2. Merge `herdr-logos/keys.json` and `herdr-logos/programs.json` into the files of the same name there.
+1. Copy `herdr-code/layouts`, `herdr-code/mods` and `herdr-code/themes` into `~/.config/herdr-app/`.
+2. Merge `herdr-code/keys.json` and `herdr-code/programs.json` into the files of the same name there.
 3. Run `herdr-app check ~/.config/herdr-app/mods/<name>` for each mod, then
-   `herdr-app do layout.switch '{"name":"herdr-logos"}'`. `ctrl-shift-l` switches back.
+   `herdr-app do layout.switch '{"name":"herdr-code"}'`. `ctrl-shift-l` switches back.
 4. For `open` in Herdr terminals, add this to `~/.zshrc` (needs Node 22+). Outside Herdr nothing changes:
 
    ```sh
@@ -113,7 +117,7 @@ Built for macOS. `gpui-kit.d.ts` is left out of the mods; Herdr writes it to `~/
 
 ```sh
 npm install      # ESLint, once
-npm test         # every *.test.mjs under herdr-logos/mods
+npm test         # every *.test.mjs under herdr-code/mods
 npm run lint     # undefined names and unused imports
 npm run check    # herdr-app check on every mod (needs Herdr installed)
 ```
@@ -131,7 +135,7 @@ data are never involved.
 ```sh
 sh demo/start.sh     # opens the demo window (home: ~/.herdr-demo)
 sh demo/stage.sh     # spaces, agents, dev servers, a README tab
-sh demo/shoot-all.sh # every screenshot here, plus herdr-logos/preview.png
+sh demo/shoot-all.sh # every screenshot here, plus herdr-code/preview.png
 node demo/shoot-sky.mjs <out> [sky.js]  # the sidebar sky in every state (SKY_ONLY=0,3 for some)
 sh demo/stop.sh      # or demo/reset.sh to delete the demo home too
 ```

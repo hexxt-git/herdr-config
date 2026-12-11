@@ -52,17 +52,22 @@ function spaceLocations(sp, ps) {
   });
   return { spaceByTab, locations };
 }
-// The list's groups follow ~/Documents/code: a space in <code>/<name>/... sits under <name>, ~ stands alone
-// on top as "home", and everything else is "other".
-const CODE_ROOT = "Documents/code";
-export function groupOf(cwd) {
+// A space's group is the folder its project sits in, the project being its git checkout (else its own
+// folder): ~/code/work/api and ~/code/work/web/src are both under ".../work". The group is that folder's
+// path, shown by its name. ~ stands alone on top as "home"; a project right in home or at the root is "other".
+export function groupOf(cwd, checkout) {
   const h = home();
   if (cwd === h) return "home";
-  const root = `${h}/${CODE_ROOT}/`;
-  return cwd?.startsWith(root) ? cwd.slice(root.length).split("/")[0] : "other";
+  const parent = (checkout ?? cwd)?.replace(/\/+$/, "").replace(/\/[^/]*$/, "");
+  return !parent || parent === h ? "other" : parent;
 }
-const groupRank = (g) => (g === "home" ? 0 : g === "work" ? 1 : g === "other" ? 3 : 2);
-const compareGroups = (a, b) => groupRank(a) - groupRank(b) || a.localeCompare(b);
+export const groupName = (group) => (group === "home" || group === "other" ? group : group.split("/").pop());
+// A main checkout's folder, from the git info's common dir ("<checkout>/.git").
+const checkoutOf = (g) => {
+  const dir = g ? JSON.parse(g.repo)[1] : null;
+  return dir?.endsWith("/.git") ? dir.slice(0, -5) : null;
+};
+const groupRank = (g) => (g === "home" ? 0 : g === "other" ? 2 : 1);
 const displayName = (w) => (w.name === "~" ? "home" : w.name);
 const RAIL_CELL = 32;
 // A space's name and its git tail never shrink below this, so a short one ("api")
@@ -412,7 +417,8 @@ export class SpaceList {
       if (!this.shown.has(w.id) && (key in this.git || now - (this.born[w.id] ??= now) > 1500))
         this.shown.add(w.id);
       const { machine, cwd } = locations[i];
-      return { w, i, g: this.git[key] ?? null, group: machine === null ? groupOf(cwd) : null };
+      const g = this.git[key] ?? null;
+      return { w, i, g, group: machine === null ? groupOf(cwd, checkoutOf(g)) : null };
     });
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
@@ -434,7 +440,11 @@ export class SpaceList {
       units.push(unit);
     }
     // This computer's spaces by group (a checkout with its worktrees stays together); other machines keep their order after.
-    const local = units.filter((u) => u[0].group !== null).sort((a, b) => compareGroups(a[0].group, b[0].group));
+    // Groups keep the order of their first space in Herdr's list.
+    const first = new Map();
+    units.forEach((u, i) => { if (!first.has(u[0].group)) first.set(u[0].group, i); });
+    const local = units.filter((u) => u[0].group !== null)
+      .sort((a, b) => groupRank(a[0].group) - groupRank(b[0].group) || first.get(a[0].group) - first.get(b[0].group));
     const out = [...local, ...units.filter((u) => u[0].group === null)].flat();
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
@@ -458,7 +468,9 @@ export class SpaceList {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
-  groupHead(t, name) {
+  // Folds are kept by the group's name.
+  groupHead(t, group) {
+    const name = groupName(group);
     const folded = this.groupFolded.has(name);
     return h_flex().id(`space-group-${name}`).h(22).flex_none().mt(2).px(8).gap(6).items_center().rounded(6)
       .text_size(11).text_color(t.dim).cursor_pointer().hover(s => s.bg(t.hover))
@@ -474,10 +486,10 @@ export class SpaceList {
       })
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none())
       .child(div().flex_1().truncate().child(name))
-      .when(name !== "other", el => el.child(div().id(`space-group-add-${name}`).flex_none().px(4).rounded(4)
+      .when(group !== "other", el => el.child(div().id(`space-group-add-${name}`).flex_none().px(4).rounded(4)
         .opacity(this.hoveredGroup === name ? 1 : 0)
         .hover(s => s.bg(t.raised).text_color(t.foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { folder: `${home()}/${CODE_ROOT}/${name}` }); })
+        .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { folder: group }); })
         .py(2).child(svg("mods/workspace-chrome/plus.svg").size(11))));
   }
 
@@ -491,7 +503,7 @@ export class SpaceList {
       const group = r.group ?? "other";
       if (group !== "home" && group !== last) items.push(this.groupHead(t, group));
       last = group;
-      if (group !== "home" && this.groupFolded.has(group)) continue;
+      if (group !== "home" && this.groupFolded.has(groupName(group))) continue;
       if (r.w.active) active = items.length;
       items.push(draw(r));
     }

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node tools/test.mjs",
-    "lint": "eslint herdr-logos/mods",
+    "lint": "eslint herdr-code/mods",
     "check": "node tools/check.mjs"
   },
   "devDependencies": {

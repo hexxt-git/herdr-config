@@ -72,7 +72,7 @@
     "cmd-right": "send:\u0005",
     "cmd-backspace": "send:\u0015"
   },
-  "layout:herdr-logos": {
+  "layout:herdr-code": {
     "cmd-w": "logo-tabs.close",
     "cmd-b": "logo-tabs.sidebar",
     "cmd-p": "mod.open:files-grip",

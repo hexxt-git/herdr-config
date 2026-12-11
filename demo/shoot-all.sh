@@ -44,8 +44,8 @@ sh "$here/shoot.sh" needs-you 3
 
 show orvane-api 1
 sh "$here/shoot.sh" preview 3
-mv "$repo/screenshots/preview.png" "$repo/herdr-logos/preview.png"
-sips -Z 640 "$repo/herdr-logos/preview.png" --out "$repo/herdr-logos/layouts/herdr-logos.png" > /dev/null
+mv "$repo/screenshots/preview.png" "$repo/herdr-code/preview.png"
+sips -Z 640 "$repo/herdr-code/preview.png" --out "$repo/herdr-code/layouts/herdr-code.png" > /dev/null
 
 herdr-app do mod.open '{"name":"my-settings"}' > /dev/null
 sh "$here/shoot.sh" settings 5

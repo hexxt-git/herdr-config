@@ -197,7 +197,7 @@ export function keyOf(e, bound) {
       : first === e.modArgs?.[0]?.name && typeof value === "string";
     if (!e.modArgs || (!other.length && shorthand)) want = `${e.name}:${value}`;
   }
-  // The shown layout's own keys win over global ones (⌘P is Quick Open in herdr-logos, not the picker).
+  // The shown layout's own keys win over global ones (⌘P is Quick Open in herdr-code, not the picker).
   const mine = `layout:${shared("layout") ?? ""}`;
   const taken = new Set(bound.filter((b) => b.section === mine).map((b) => b.keys));
   const live = [...bound.filter((b) => b.section === mine), ...bound.filter((b) => b.section === "global" && !taken.has(b.keys))];

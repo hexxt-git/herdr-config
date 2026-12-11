@@ -1,10 +1,10 @@
-// Runs Herdr's own load check (`herdr-app check <folder>`) on every mod in herdr-logos/mods. Needs Herdr
+// Runs Herdr's own load check (`herdr-app check <folder>`) on every mod in herdr-code/mods. Needs Herdr
 // installed. Exits non-zero if any mod fails to load.
 import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 
-const mods = join(new URL("..", import.meta.url).pathname, "herdr-logos/mods");
+const mods = join(new URL("..", import.meta.url).pathname, "herdr-code/mods");
 let failed = 0, count = 0;
 for (const name of readdirSync(mods).sort()) {
   const dir = join(mods, name);

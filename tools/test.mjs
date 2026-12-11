@@ -1,4 +1,4 @@
-// Runs every *.test.mjs under herdr-logos/mods, each in its own node process. Exits non-zero if any fails.
+// Runs every *.test.mjs under herdr-code/mods, each in its own node process. Exits non-zero if any fails.
 import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -13,7 +13,7 @@ const walk = dir => {
     else if (name.endsWith(".test.mjs")) tests.push(path);
   }
 };
-walk(join(root, "herdr-logos/mods"));
+walk(join(root, "herdr-code/mods"));
 
 let failed = 0;
 for (const file of tests.sort()) {

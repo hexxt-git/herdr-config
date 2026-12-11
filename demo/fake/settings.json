@@ -3,6 +3,6 @@
   "sounds": { "enabled": false },
   "font_size": 13,
   "theme": { "light": "paper", "dark": "hexxt-theme" },
-  "layouts": { "herdr-logos": { "pane_gaps": "off", "sidebar_button": "rail" } },
+  "layouts": { "herdr-code": { "pane_gaps": "off", "sidebar_button": "rail" } },
   "appearance": "dark"
 }

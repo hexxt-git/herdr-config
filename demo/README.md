@@ -4,7 +4,7 @@ A throwaway Herdr window for screenshots. It runs beside your own with its own h
 (`~/.herdr-demo`, or `$HERDR_DEMO_HOME`) and its own herdr-core session (`HC_SESSION=herdr-demo`), so
 none of your spaces, terminals, accounts or files show up.
 
-- `start.sh`: installs `../herdr-logos` into the demo home, makes the projects in `projects/` into git
+- `start.sh`: installs `../herdr-code` into the demo home, makes the projects in `projects/` into git
   repos (`seed.sh`), starts a fake meal API (`fake/meal_api.py`, port 47613), and opens the window.
 - `stage.sh`: spaces for each project, agents in four states (`fake/bin/demo-agent` prints a made-up
   session and reports its status), two dev servers, and a README tab.

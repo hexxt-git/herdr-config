@@ -1,12 +1,12 @@
-# herdr-logos
+# herdr-code
 
-A dark, borderless take on Herdr's main layout where every space shows its project's logo. The
-sidebar lists spaces grouped by folder, with agents and the dev servers your terminals started
+A dark, borderless take on Herdr's main layout, built to replace VS Code, where every space shows its
+project's logo. The sidebar lists spaces grouped by folder, with agents and the dev servers your terminals started
 underneath. On the right sits a stack of side panels: Files (with Changes, Search and PRs modes),
 Claude/Codex account usage, and a nutrition tracker. Clicking a file opens it in a tab: a code editor, a
 Notion-style Markdown editor, or a viewer for images, PDFs, tables, archives, fonts, SQLite and video.
 
-![herdr-logos](preview.png)
+![herdr-code](preview.png)
 
 ## What you see
 
@@ -17,8 +17,10 @@ Left to right:
     "Search or run" field (opens the palette) takes the row.
   - **Spaces**: one row per space, 28 px. Each row has a 16 px project logo (or a faint letter tile), the
     name, and only what's unusual about its git state: the repo name when the space is named differently,
-    the branch unless it's `main`/`master`, and ahead/behind arrows. Spaces in `~/Documents/code/<group>/…`
-    sit under a foldable `<group>` heading, with home on top and "other" last. A worktree's space nests
+    the branch unless it's `main`/`master`, and ahead/behind arrows. Spaces sit under a foldable heading
+    named after the folder their project (git checkout, else folder) is in: `~/code/work/api` under
+    "work". Home is on top, projects right in home are "other", last; the rest keep the order of their
+    first space. A heading's + starts a space in that folder. A worktree's space nests
     under its main checkout with a branch icon. Other machines get their own headings.
   - **Agents**: a heading with the count, then agents grouped by status (Needs you, Working, Done, Idle,
     with Idle folded) or by space. A row shows the program icon, space and task, age, and a status mark.
@@ -79,13 +81,13 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
 
 ## Built from
 
-- `layouts/herdr-logos.json`: a clone of `main`. Root row: `sidebar` column (`sidebar-top`, a
+- `layouts/herdr-code.json`: a clone of `main`. Root row: `sidebar` column (`sidebar-top`, a
   `sidebar-lists` column of `spaces` and `agents`, `sidebar-footer`, all the `logo-side` mod with
   `props.part`) and `work` column (`tabs` = `logo-tabs`, `work-body` row of `sheet-left-margin`, `sheet`,
   `sheet-right-margin`, then `work-bottom`). `sheet` holds `main` (tab block, header `sheet-pane`, floating
   `video-bar`) and the `panel` column (`p-files` `files-grip`, `p-ccswap` `ccswap-watch`, `p-meals` `meals`,
   each `props.bare`). Root sets `terminal_menu: my-menu`, `toast: my-toast`, `titlebar: none`. Layout
-  options: pane gaps, sidebar button, space marks, helpers. `preview` is `layouts/herdr-logos.png`.
+  options: pane gaps, sidebar button, space marks, helpers. `preview` is `layouts/herdr-code.png`.
 - Mods:
   - `logo-side` (clone of `sheet-side`): `spaces.js`, `agents.js`, `servers.js` + pure `detect.js`
     (tested by `detect.test.mjs`), `logos.js`, `menus.js` (space, sort and logo menus), `sidebar.js`. It
@@ -125,10 +127,11 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   read anywhere you browse; the viewer writes only files you save, plus its cache in `mods/viewer/.cache/`.
 - macOS first: `sips`, `textutil`, `open` and BSD `stat` are assumed. Remote spaces work for the lists,
   but file tabs on other machines are read-only and video plays only locally.
-- Space groups assume projects live in `~/Documents/code/<group>/<project>` (`CODE_ROOT` in `spaces.js`).
+- A space's group follows its git checkout once git answers; until then it uses the space's folder, so a
+  space opened in a subfolder can show under that subfolder's parent for a moment.
 - `my-settings` is a copy of Herdr's settings screen from 0.1.21: diff it against `frame/settings/main.js`
   after a Herdr update. It can't see which layout options need a missing mod.
-- Mod commands (`logo-tabs.close`) reach shown copies only, so ⌘W is bound in `layout:herdr-logos`.
+- Mod commands (`logo-tabs.close`) reach shown copies only, so ⌘W is bound in `layout:herdr-code`.
 - A new mod folder without `mod.json` gets docked into the shown layout the moment Herdr sees it: write
   `mod.json` (`"place": "none"`) before `main.js`.
 - Herdr's own toast frame can't move: `my-toast` closes it and reopens the notification as a frameless
@@ -147,7 +150,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
 
 ## Done when
 
-- `herdr-app check` passes for every mod in `mods/`, and `layout.switch {"name":"herdr-logos"}` shows the
+- `herdr-app check` passes for every mod in `mods/`, and `layout.switch {"name":"herdr-code"}` shows the
   window above with no `layout.error`.
 - A git repo with a `favicon.svg` shows that logo next to its space; `"none"` in `space-logos.json` turns
   it into a letter tile within 2 s.

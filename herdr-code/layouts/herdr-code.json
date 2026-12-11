@@ -458,7 +458,7 @@
       "resizable": false
     }
   ],
-  "title": "Herdr logos",
+  "title": "Herdr Code",
   "background": "chrome",
   "theme": {
     "light": "paper",
@@ -473,7 +473,7 @@
     12,
     16
   ],
-  "preview": "layouts/herdr-logos.png",
+  "preview": "layouts/herdr-code.png",
   "terminal_menu": "my-menu",
   "link_handlers": [
     "files-grip"

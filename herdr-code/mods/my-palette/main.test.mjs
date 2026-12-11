@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { state } from "herdr";
 import { keyOf } from "./main.js";
 
-state.shared.layout = "herdr-logos";
+state.shared.layout = "herdr-code";
 const bound = [
   { section: "global", keys: "cmd-p", action: "mod.open:picker" },
   { section: "global", keys: "cmd-shift-p", action: "app.palette" },
   { section: "global", keys: "cmd-1", action: "tab.select:1" },
-  { section: "layout:herdr-logos", keys: "cmd-p", action: "mod.open:files-grip" },
-  { section: "layout:herdr-logos", keys: "cmd-o", action: "mod.open:my-picker" },
+  { section: "layout:herdr-code", keys: "cmd-p", action: "mod.open:files-grip" },
+  { section: "layout:herdr-code", keys: "cmd-o", action: "mod.open:my-picker" },
   { section: "layout:other", keys: "cmd-k", action: "app.palette" },
 ];
 const cmd = (name, args = {}, modArgs) => ({ name, args, modArgs });

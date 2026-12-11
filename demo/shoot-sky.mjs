@@ -50,7 +50,7 @@ function skyShows(png) {
   return sum / n > 22;
 }
 
-// Must match TOUR in herdr-logos/mods/logo-side/skyview.js.
+// Must match TOUR in herdr-code/mods/logo-side/skyview.js.
 const WEATHERS = ["partly", "cloudy", "fog", "rain", "storm", "snow"];
 const tour = [
   ...[[40, false], [8, false], [-2, false], [2, true], [-5, true], [-25, false]].map(([elev, evening]) => ({ elev, evening, weather: "clear" })),
