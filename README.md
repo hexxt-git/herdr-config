@@ -26,7 +26,13 @@ The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`
 - **Tab row** (`logo-tabs`): program icons, live agent titles, status marks, overflow chips, panel toggles.
   Closing a tab with unsaved edits or a running program asks first.
 - **Side panels**, stackable and reorderable by dragging their grip:
-  - Files (Material icons, git marks) and Changes (diff and commit box)
+  - **Files**, with three modes in its header:
+    - Files: an explorer coloured the way VS Code colours Git state (modified, untracked, staged, conflicted,
+      gitignored), with new, rename, duplicate, delete, move by dragging and a right-click menu.
+    - Changes: Source Control with a commit box, staged/unstaged/merge groups, per-file and per-hunk staging,
+      stashes, and the branch with pull/push/publish.
+    - Search: ripgrep across the project.
+  - ⌘P opens Quick Open, ⌘⇧F Search, ⌃⇧G Changes, ⌘⇧E the explorer.
   - Open PRs (`gh`)
   - Accounts: Claude Code, Codex and Antigravity usage from `ccswap list --json`
   - Nutrition: today's calories and macros from my
@@ -34,6 +40,9 @@ The layout is `herdr-logos` (a clone of Herdr's main layout), in [`herdr-logos/`
 - **File tabs** (`viewer`, `video-bar`): code editor, Markdown block editor, images, PDF, CSV/TSV and xlsx
   tables, JSON/YAML/plist trees, SQLite, archives, fonts, hex, diffs, Office documents, audio, and video
   drawn in a terminal with a floating control bar.
+  - Git in the code editor: the status bar shows who last changed the cursor's line and steps through the
+    file's changes; the tab switches between Edit, Diff, Blame, History and Merge (for conflicts). ⌃G goes to
+    a line. Diff and commit tabs show changes side by side or unified.
 - **Look**: themes `hexxt-theme` and `hexxt-ayu`, frameless dark menus (`my-menu`, `my-new-menu`), toasts
   (`my-toast`), confirm card (`my-confirm`) and Settings (`my-settings`), with a deeper backdrop
   behind dialogs (`my-scrim`).
