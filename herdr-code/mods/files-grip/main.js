@@ -75,7 +75,7 @@ function claim(what) {
   return true;
 }
 
-// files-grip.open:{"path","root","line","col"} from bin/open, the `open` that Herdr terminals use.
+// files-grip.open:{"path","root","line","col","diff"} from bin/open, the `open` that Herdr terminals use.
 // Chained, because openFile drops a waiting request when a newer one arrives.
 let opening = Promise.resolve();
 function openRequest(json) {
@@ -83,7 +83,11 @@ function openRequest(json) {
   try { req = JSON.parse(json); } catch { return; }
   if (typeof req?.path !== "string") return;
   const goto = req.line ? { line: req.line, col: req.col ?? 1, len: 0 } : null;
-  opening = opening.then(() => openFile({ path: req.path, root: req.root ?? null, keep: true, goto }));
+  // `diff: "<repo path>"` opens the file's working-tree diff instead, as a click in Changes does.
+  const diff = typeof req.diff === "string"
+    ? { view: "diff", props: { staged: false, untracked: false, rel: req.diff }, paneName: `${req.diff.split("/").join("  ›  ")}  ·  Unstaged` }
+    : {};
+  opening = opening.then(() => openFile({ path: req.path, root: req.root ?? null, keep: true, goto, ...diff }));
 }
 
 class Panel {

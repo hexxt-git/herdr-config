@@ -1,7 +1,5 @@
-const store = new Map([
-  ["ord_1042", { id: "ord_1042", total: 12900, captured: 12900, refunded: 0, status: "paid" }],
-  ["ord_1043", { id: "ord_1043", total: 4500, captured: 4500, refunded: 0, status: "paid" }],
-]);
+import { orders as store } from "../lib/store.js";
+import { json } from "../lib/http.js";
 
 export async function orders(req, res) {
   const id = req.url.split("/")[2];
@@ -10,6 +8,9 @@ export async function orders(req, res) {
   return order ? json(res, 200, order) : json(res, 404, { error: "not found" });
 }
 
-function json(res, status, body) {
-  res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+// Full refunds only: the whole captured amount goes back.
+export function refundAll(order) {
+  order.refunded = order.captured;
+  order.status = "refunded";
+  return order;
 }

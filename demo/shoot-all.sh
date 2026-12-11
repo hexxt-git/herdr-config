@@ -1,9 +1,11 @@
 #!/bin/sh
-# Takes every screenshot of the README and the gallery preview, from a staged demo (start.sh, stage.sh).
+# Takes every screenshot of the README and the gallery preview, from a freshly staged demo (reset.sh,
+# start.sh, stage.sh). Files open through the Files panel, as a click would, so its tree follows them.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 demo="${HERDR_DEMO_HOME:-$HOME/.herdr-demo}"
+api="$demo/Documents/code/work/orvane-api"
 export HERDR_APP_HOME="$demo/.config/herdr-app"
 
 # The id of the tab named $2 in the space named $1.
@@ -14,39 +16,54 @@ for s in json.load(sys.stdin)["spaces"]:
         if s["name"] == sys.argv[1] and t["name"] == sys.argv[2]: print(t["id"])' "$1" "$2"
 }
 show() { herdr-app do tab.select "{\"id\":\"$(tab "$1" "$2")\"}" > /dev/null; }
+open() { herdr-app do "files-grip.open:{\"path\":\"$api/$1\",\"root\":\"$api\"$2}" > /dev/null; sleep 2; }
+do_() { herdr-app do "$@" > /dev/null; }
 
-# The banner about the blocked agent is still up: the overview shows it.
+# Two files open, so the tree shows src/routes and test expanded with their Git colours.
+open test/refunds.test.js
+open src/routes/orders.js
+
+# The agent at work, every panel showing.
 show orvane-api 1
-sh "$here/shoot.sh" overview 6
+sh "$here/shoot.sh" overview 4
 
 show orvane-api README.md
 sh "$here/shoot.sh" markdown 3
 
-# The Files panel's Changes view: the commit box, the changes and the branch graph.
-show orvane-api 1
-herdr-app do files-grip.mode-changes > /dev/null
-sh "$here/shoot.sh" changes 4
-herdr-app do files-grip.mode-files > /dev/null
+# The code tab with its change strip and blame, beside Changes and the branch graph; the other panels
+# hidden so Changes has the height.
+do_ logo-tabs.panel-ccswap
+do_ logo-tabs.panel-meals
+open src/routes/orders.js ',"line":24'
+do_ files-grip.mode-changes
+sh "$here/shoot.sh" changes 3
+
+# The side-by-side diff, with the sidebar folded to its rail to give the code room.
+do_ files-grip.mode-files
+open src/routes/orders.js ',"diff":"src/routes/orders.js"'
+do_ logo-tabs.sidebar
+sh "$here/shoot.sh" diff 3
+do_ logo-tabs.sidebar
+do_ logo-tabs.close
 
 # The redrawn icon's diff, as a swipe between the two versions.
-api="$demo/Documents/code/work/orvane-api"
-pane=$(herdr-app do tab.new --name "favicon.svg" --mod viewer --props "{\"path\":\"$api/public/favicon.svg\",\"on\":null,\"root\":\"$api\",\"view\":\"diff\",\"rel\":\"public/favicon.svg\"}" | sed -n 's/.*"pane": *"\([^"]*\)".*/\1/p')
-herdr-app do pane.rename "{\"pane\":\"$pane\",\"name\":\"public  ›  favicon.svg  ·  Unstaged\"}" > /dev/null
-sleep 2
-herdr-app do viewer.image-swipe > /dev/null
+open public/favicon.svg ',"diff":"public/favicon.svg"'
+do_ viewer.image-swipe
 # The first comparison compiles the Swift helper, and new pictures paint late.
 sh "$here/shoot.sh" image-diff 30
-herdr-app do logo-tabs.close > /dev/null
+do_ logo-tabs.close
 
-# Looking at the blocked agent also dismisses the banner.
+do_ logo-tabs.panel-ccswap
+do_ logo-tabs.panel-meals
+
+# Looking at the blocked agent also dismisses its notification.
 show orvane-web 1
 sh "$here/shoot.sh" needs-you 3
 
-show orvane-api 1
-sh "$here/shoot.sh" preview 3
-mv "$repo/screenshots/preview.png" "$repo/herdr-code/preview.png"
-sips -Z 640 "$repo/herdr-code/preview.png" --out "$repo/herdr-code/layouts/herdr-code.png" > /dev/null
-
-herdr-app do mod.open '{"name":"my-settings"}' > /dev/null
+do_ mod.open '{"name":"my-settings"}'
 sh "$here/shoot.sh" settings 5
-herdr-app do overlay.close > /dev/null
+do_ overlay.close
+
+# The gallery preview and Settings' layout picture are the overview.
+cp "$repo/screenshots/overview.png" "$repo/herdr-code/preview.png"
+sips -Z 640 "$repo/herdr-code/preview.png" --out "$repo/herdr-code/layouts/herdr-code.png" > /dev/null
