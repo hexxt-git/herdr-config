@@ -16,16 +16,48 @@ for repo in work/orvane-api work/orvane-web personal/glint personal/notes; do
   g "$code/$repo" commit -q -m "Initial commit"
 done
 
-# orvane-api: some history for the graph (a merged fix branch), then a refunds branch with work in progress.
+# orvane-api: history for the graph (branches that overlap and merge back), then a refunds branch with work in
+# progress.
 api="$code/work/orvane-api"
-g "$api" commit -q --allow-empty -m "Customers endpoint with order history"
-g "$api" checkout -q -b fix/currency
-g "$api" commit -q --allow-empty -m "Format amounts in the shop's currency"
-g "$api" commit -q --allow-empty -m "Round parsed amounts to whole cents"
-g "$api" checkout -q main
-g "$api" commit -q --allow-empty -m "Health check skips the API key"
-g "$api" merge -q --no-ff -m "Merge fix/currency" fix/currency
-g "$api" commit -q --allow-empty -m "CI on Node 22"
+c() { g "$api" commit -q --allow-empty -m "$1"; }
+co() { g "$api" checkout -q "$@"; }
+merge() { g "$api" merge -q --no-ff -m "Merge $1" "$1"; }
+c "Customers endpoint with order history"
+co -b fix/currency
+c "Format amounts in the shop's currency"
+co main
+co -b feat/webhooks-v2
+c "Signed webhook payloads"
+co fix/currency
+c "Round parsed amounts to whole cents"
+co main
+c "Health check skips the API key"
+merge fix/currency
+co -b chore/logging
+c "Structured request logs"
+co feat/webhooks-v2
+c "Retry failed deliveries with backoff"
+c "Webhook delivery log"
+co main
+merge feat/webhooks-v2
+co chore/logging
+c "Redact keys in logs"
+co main
+co -b fix/auth-header
+c "Accept lowercase bearer tokens"
+co main
+merge chore/logging
+c "Rate limit per API key"
+merge fix/auth-header
+co -b feat/pagination
+c "Cursor pagination for orders"
+co main
+c "Bump dependencies"
+co feat/pagination
+c "Paginate customers too"
+co main
+merge feat/pagination
+c "CI on Node 22"
 g "$api" checkout -q -b feature/refunds
 g "$api" commit -q --allow-empty -m "Refund docs"
 # fake/wip holds the files as they are mid-change: edited ones, a new test, the redrawn icon (for the image
