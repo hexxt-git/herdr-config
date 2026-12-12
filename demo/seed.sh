@@ -60,7 +60,7 @@ merge feat/pagination
 c "CI on Node 22"
 g "$api" checkout -q -b feature/refunds
 g "$api" commit -q --allow-empty -m "Refund docs"
-# fake/wip holds the files as they are mid-change: edited ones, a new test, the redrawn icon (for the image
+# fake/wip holds the files as they are mid-change: edited ones, a new test, a repainted meadow (for the image
 # diff). The money fix is staged; the legacy webhooks are deleted; .env is a gitignored file.
 cp -R "$here/fake/wip/orvane-api/" "$api/"
 g "$api" add src/lib/money.js

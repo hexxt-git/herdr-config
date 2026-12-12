@@ -46,7 +46,7 @@ Images, PDFs, CSV and Excel tables, JSON and YAML trees, SQLite databases, archi
 documents, audio and video all open as tabs. Even images have diffs: side by side, a swipe slider, a fade or
 a heat map of what changed.
 
-![A redrawn app icon compared with a swipe slider between the old and new versions](screenshots/image-diff.png)
+![A painted meadow, repainted at golden hour with a tree added, compared with a swipe slider between the two versions](screenshots/image-diff.png)
 
 ## Agents at a glance
 
@@ -74,7 +74,7 @@ and weather where you are.
 ## Install
 
 ```sh
-git clone https://github.com/hexxt-git/herdr-config && cd herdr-config
+git clone https://github.com/hexxt-git/herdr-code && cd herdr-code
 node tools/install.mjs --switch
 ```
 

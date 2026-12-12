@@ -9,14 +9,14 @@
 // splits at the newline the field inserted, Backspace merges only if the text stayed the same, and
 // arrows leave the block only if the caret couldn't move.
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, TextView, TextareaState, Textarea, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, Editor, EditorState, TextView, TextareaState, Textarea, InputState, Input, ScrollHandle, Popup } from "gpui-base";
 import { exec, settings, theme, home, notify } from "herdr";
 import { exists } from "fs/promises";
 import { TextKind } from "./text.js";
 import { sep, message, look, menuPanel, menuRow, cacheFor, extOf, pref, setPref } from "./util.js";
 import { languageFor } from "./lang.js";
 import { Entrance, popIn } from "./motion.js";
-import { parse, serialize, block, LIST, TEXTUAL, numberOf } from "./mdblocks.js";
+import { parse, serialize, block, LIST, TEXTUAL, numberOf, toMarkdown } from "./mdblocks.js";
 import { copyText, imageSize, openPath } from "./sys.js";
 
 const I = name => `mods/viewer/icons/${name}.svg`;
@@ -716,7 +716,7 @@ export class MarkdownKind extends TextKind {
         onClick: cx => { this.menu.index = i; this.pickMenu(cx); } }));
     });
     if (!items.length) rows.push(div().px(9).py(7).text_color(look(t).hint).child("No matching blocks"));
-    return popIn(div().id("block-menu-in"), this.menuFade).ml(GUTTER).mt(4).mb(8).flex_none()
+    return popIn(div().id("block-menu-in"), this.menuFade).mt(4).flex_none()
       .child(menuPanel(t, "block-menu", rows, 240).max_h(360).overflow_y_scrollbar());
   }
 
@@ -1013,6 +1013,10 @@ export class MarkdownKind extends TextKind {
     const content = h_flex().flex_1().min_w(0).items_start().pl(indent)
       .when(b.type === "quote", el => el.bg(`${t.foreground}08`).rounded(6).px(14).py(6))
       .children([this.marker(b, i, t, st), div().flex_1().min_w(0).child(this.text(b, t, st, active))].filter(Boolean));
+    const body = div().id(`body-${b.id}`).flex_1().min_w(0).cursor_text()
+      // A field takes its own clicks (caret where you click); formatted blocks and markers focus the block.
+      .on_click((_e, cx) => { if (this.active !== b.id) this.activate(b.id, "end", cx); })
+      .child(content);
     return v_flex().id(`row-${b.id}`).relative().w_full().flex_none()
       .pt(i === 0 ? 0 : st.top)
       .on_hover((h, cx) => { if (h) this.hover = b.id; else if (this.hover === b.id) this.hover = null; cx.notify(); })
@@ -1023,14 +1027,11 @@ export class MarkdownKind extends TextKind {
       })
       .child(h_flex().w_full().items_start().py(2)
         .child(handle)
-        .child(div().id(`body-${b.id}`).flex_1().min_w(0).cursor_text()
-          // A field takes its own clicks (caret where you click); formatted blocks and markers focus the block.
-          .on_click((_e, cx) => { if (this.active !== b.id) this.activate(b.id, "end", cx); })
-          .child(content)))
+        // The block menu floats under the block, in a layer above the page, instead of pushing it down.
+        .child(this.menu?.id === b.id ? Popup.new(`menu-pop-${b.id}`, body).flex_1().min_w(0).content(this.menuView(t)) : body))
       .when(drop !== null, el => el.child(div().absolute().left(GUTTER).right(0).h(3).rounded(2).bg(t.accent).when(drop, d => d.bottom(-2)).when(!drop, d => d.top(-1))))
       .when(folded, el => el.child(div().ml(GUTTER).text_size(12).text_color(t.dim).child(`${this.foldCount(b)} blocks hidden`)))
-      .when(this.selbar === b.id && this.active === b.id, el => el.child(this.selectionBar(t)))
-      .when(this.menu?.id === b.id, el => el.child(this.menuView(t)));
+      .when(this.selbar === b.id && this.active === b.id, el => el.child(this.selectionBar(t)));
   }
 
   foldCount(b) {
@@ -1070,12 +1071,59 @@ export class MarkdownKind extends TextKind {
     const hidden = this.hidden();
     // The rows are the scroll area's direct children, so scroll_to_item can bring one into view.
     const column = el => el.w_full().max_w(900 + GUTTER * 2).px(narrow ? 8 : GUTTER);
-    const rows = this.blocks.map((b, i) => hidden.has(b.id) ? null : column(div().flex_none()).child(this.row(b, i, t))).filter(Boolean);
+    this.heights ??= new Map();
+    const rows = this.blocks.map((b, i) => hidden.has(b.id) ? null : column(div().flex_none())
+      .on_size_change(({ height }, cx) => {
+        const h = height / (settings().zoom || 1);
+        if (Math.abs((this.heights.get(b.id) ?? 0) - h) < 0.5) return;
+        this.heights.set(b.id, h);
+        if (this.git.changes.length) cx.notify();
+      })
+      .child(this.row(b, i, t))).filter(Boolean);
     return v_flex().size_full()
       .when(Boolean(this.conflict), el => el.child(this.conflictBanner(t)))
       .child(h_flex().flex_1().min_h(0)
         .when(outline, el => el.child(this.outlineView(t)))
-        .child(this.page(t, rows, narrow, column)));
+        .child(this.page(t, rows, narrow, column))
+        .when(Boolean(this.git.repo?.tracked), el => el.child(this.changeStrip(t, this.v.size.height - (this.conflict ? 32 : 0), narrow, hidden))));
+  }
+
+  // The code editor's change strip, for the block page: each changed source line is placed within
+  // the block that wrote it, using the blocks' measured heights. A click scrolls to that block.
+  changeStrip(t, height, narrow, hidden) {
+    const H = Math.max(1, height), top = narrow ? 20 : 44;
+    const spans = [];
+    // Mirrors serialize(): `next` is the line after the previous block.
+    let next = 1, y = top;
+    this.blocks.forEach((b, i) => {
+      const prev = this.blocks[i - 1];
+      const blank = b.blank ?? (prev && LIST.includes(prev.type) && LIST.includes(b.type) ? 0 : i === 0 ? 0 : 1);
+      const md = b.edited ? toMarkdown(b, b.type === "number" ? numberOf(this.blocks, i) : 0) : b.raw ?? "";
+      const start = next + blank, n = lines(md) + 1;
+      const h = hidden.has(b.id) ? 0 : this.heights?.get(b.id) ?? style(b).line + 4;
+      spans.push({ b, start, n, y, h });
+      next = start + n;
+      y += h;
+    });
+    const total = y + 180, scale = Math.min(1, H / total);
+    const at = l => {
+      const s = spans.find(s => l < s.start + s.n) ?? spans[spans.length - 1];
+      if (!s) return { y: 0, b: null };
+      return { y: (s.y + Math.max(0, l - s.start) / s.n * s.h) * scale, b: s.b };
+    };
+    const color = { mod: t.ansi3, add: t.ansi2, del: t.ansi1 };
+    const marks = this.git.changes.map(c => {
+      const a = at(c.start), z = at(c.start + c.count);
+      return { ...c, y: Math.min(H - 2, a.y), h: c.kind === "del" ? 2 : Math.max(2, z.y - a.y), b: a.b };
+    });
+    return div().id("md-change-strip").relative().w(11).h_full().flex_none().cursor_pointer()
+      .on_mouse_down("left", (e, cx) => {
+        const py = (e.local_position?.y ?? 0) / (settings().zoom || 1);
+        const near = marks.find(m => py >= m.y - 6 && py <= m.y + m.h + 6);
+        const b = near?.b ?? [...spans].reverse().find(s => s.y * scale <= py)?.b;
+        if (b) this.reveal(b.id, cx);
+      })
+      .children(marks.map(m => div().absolute().left(2).w(7).bg(color[m.kind]).top(m.y).h(m.h).opacity(0.85)));
   }
 
   page(t, rows, narrow, column) {

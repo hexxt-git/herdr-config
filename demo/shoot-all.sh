@@ -59,8 +59,8 @@ sh "$here/shoot.sh" diff 3
 do_ logo-tabs.sidebar
 do_ logo-tabs.close
 
-# The redrawn icon's diff, as a swipe between the two versions.
-open public/favicon.svg ',"diff":"public/favicon.svg"'
+# The repainted meadow's diff, as a swipe between the two versions.
+open public/meadow.png ',"diff":"public/meadow.png"'
 do_ viewer.image-swipe
 sky 14
 # The first comparison compiles the Swift helper, and new pictures paint late.

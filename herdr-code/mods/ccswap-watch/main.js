@@ -52,7 +52,7 @@ export default class CcswapWatch extends View {
         this.error = null;
       } catch (e) {
         this.error = /ENOENT|not found|No such file/i.test(String(e?.message ?? e))
-          ? "Not set up: install ccswap at ~/.local/bin/ccswap (see the herdr-config README)"
+          ? "Not set up: install ccswap at ~/.local/bin/ccswap (see the herdr-code README)"
           : String(e?.message ?? e);
       } finally {
         this.refreshing = false;
