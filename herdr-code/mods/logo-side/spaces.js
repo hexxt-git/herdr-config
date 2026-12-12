@@ -745,7 +745,7 @@ export class SpaceList {
     this.colorOf = colors;
     const ps = panes();
     this.logoOf = Object.fromEntries(sp.map(s => [s.id, this.logos.of(s, place(s, ps))]));
-    // ⌘O draws the same logos.
+    // ⌘K draws the same logos.
     const images = Object.fromEntries(Object.entries(this.logoOf).filter(([, m]) => m?.image).map(([id, m]) => [id, m.image]));
     const key = JSON.stringify(images);
     if (key !== this.sharedLogos) { this.sharedLogos = key; setShared("space.logos", images); }

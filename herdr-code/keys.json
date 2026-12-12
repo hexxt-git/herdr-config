@@ -76,7 +76,7 @@
     "cmd-w": "logo-tabs.close",
     "cmd-b": "logo-tabs.sidebar",
     "cmd-p": "mod.open:files-grip",
-    "cmd-o": "mod.open:my-picker",
+    "cmd-k": "mod.open:my-picker",
     "cmd-shift-e": "logo-tabs.explorer",
     "cmd-shift-f": "logo-tabs.search",
     "ctrl-alt-f": "files-grip.code",
@@ -87,6 +87,7 @@
   "mod:viewer": {
     "cmd-s": "viewer.save",
     "cmd-b": "viewer.bold",
+    "cmd-k": "viewer.link",
     "ctrl-g": "viewer.goto-line"
   }
 }

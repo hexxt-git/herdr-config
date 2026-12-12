@@ -10,20 +10,20 @@ const bound = [
   { section: "global", keys: "cmd-shift-p", action: "app.palette" },
   { section: "global", keys: "cmd-1", action: "tab.select:1" },
   { section: "layout:herdr-code", keys: "cmd-p", action: "mod.open:files-grip" },
-  { section: "layout:herdr-code", keys: "cmd-o", action: "mod.open:my-picker" },
-  { section: "layout:other", keys: "cmd-k", action: "app.palette" },
+  { section: "layout:herdr-code", keys: "cmd-k", action: "mod.open:my-picker" },
+  { section: "layout:other", keys: "cmd-j", action: "app.palette" },
 ];
 const cmd = (name, args = {}, modArgs) => ({ name, args, modArgs });
 
 // The layout's own binding is found.
-assert.equal(keyOf(cmd("mod.open", { name: "my-picker" }, [{ name: "name" }]), bound), "cmd-o");
+assert.equal(keyOf(cmd("mod.open", { name: "my-picker" }, [{ name: "name" }]), bound), "cmd-k");
 // ⌘P is Quick Open in this layout: the global "⌘P opens the picker" must not be shown for the picker.
 assert.equal(keyOf(cmd("mod.open", { name: "picker" }, [{ name: "name" }]), bound), null);
 assert.equal(keyOf(cmd("mod.open", { name: "files-grip" }, [{ name: "name" }]), bound), "cmd-p");
 // Global keys the layout doesn't take still show.
 assert.equal(keyOf(cmd("app.palette"), bound), "cmd-shift-p");
 // Another layout's keys never leak in.
-assert.ok(keyOf(cmd("app.palette"), bound) !== "cmd-k");
+assert.ok(keyOf(cmd("app.palette"), bound) !== "cmd-j");
 // Numbered commands match by index.
 assert.equal(keyOf(cmd("tab.select", { index: 1 }, [{ name: "index" }]), bound), "cmd-1");
 // A command with extra arguments has no shortcut, even if its first argument matches one.

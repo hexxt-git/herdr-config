@@ -93,6 +93,8 @@ export default class Viewer extends View {
           if (shared("layout") === "herdr-code") run("logo-tabs.sidebar");
           else run("layout.toggle", { id: "sidebar" });
         }
+        // ⌘K is Markdown's link; anywhere else it opens Go to.
+        else if (c === "link" && this.kind !== "markdown") run("mod.open", { name: "my-picker" });
         else if (c === "confirm") { const job = this.confirming; this.confirming = null; job?.(cx); }
         else this.impl?.command?.(c, cx);
         cx.notify();

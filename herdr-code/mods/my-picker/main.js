@@ -1,4 +1,4 @@
-// Go to a tab (⌘O): a copy of the shipped picker, drawn as the near-black card of Quick Open and the palette,
+// Go to a tab (⌘K): a copy of the shipped picker, drawn as the near-black card of Quick Open and the palette,
 // with agents' titles for tabs nobody named. Spaces with
 // something that needs you come first, quiet spaces (no agent running)
 // fold into "earlier". Type to filter, ↑/↓ and Enter to go, ctrl+d to close
@@ -68,7 +68,7 @@ function look(t) {
 
 export default class Picker extends View {
   init(_props, cx) {
-    // mod.open (⌘O) and the space chip open this in a frame: reopen it frameless, over the whole window.
+    // mod.open (⌘K) and the space chip open this in a frame: reopen it frameless, over the whole window.
     if (!props()?.card && props()?.overlay) {
       closeOverlay(props().overlay);
       openOverlay({ mod: "my-picker", kind: "popup", frame: "none", width: 1, height: 1, at: { x: 0, y: 0 }, props: { card: true } });

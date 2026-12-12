@@ -1,4 +1,4 @@
-// Fuzzy matching for every search: Quick Open (⌘P), the palette (⌘⇧P), spaces and tabs (⌘O) and code
+// Fuzzy matching for every search: Quick Open (⌘P), the palette (⌘⇧P), spaces and tabs (⌘K) and code
 // search (⌃⌥F). Identical copies live in files-grip, my-palette and my-picker: mods can't import each
 // other's files.
 //

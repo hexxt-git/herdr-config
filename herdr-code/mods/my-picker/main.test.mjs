@@ -1,5 +1,5 @@
 // node --import ../../tools/register.mjs main.test.mjs (npm test from the repo runs it)
-// What a tab is called in ⌘O: the name someone gave it, else what its agent is doing.
+// What a tab is called in ⌘K: the name someone gave it, else what its agent is doing.
 import assert from "node:assert/strict";
 import { tabLabel } from "./main.js";
 

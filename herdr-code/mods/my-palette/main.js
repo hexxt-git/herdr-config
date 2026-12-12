@@ -403,7 +403,7 @@ export default class Palette extends View {
         .child(Input.new(this.input).flex_1().h_full().text_size(13.5).text_color(l.text)))
       .child(rows.length
         ? v_flex().id("palette-rows").flex_shrink(1).min_h(0).overflow_y_scrollbar().track_scroll(this.list).children(items)
-        : div().px(10).py(8).text_color(l.hint).child(`Nothing matches “${this.query}”. Spaces and tabs are in ⌘O.`));
+        : div().px(10).py(8).text_color(l.hint).child(`Nothing matches “${this.query}”. Spaces and tabs are in ⌘K.`));
     return div().id("palette").size_full().flex().flex_col().items_center().pt(64)
       .track_focus(this.handle)
       .on_mouse_down("left", () => this.close())

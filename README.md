@@ -25,7 +25,7 @@ the line you're on, and the tab switches between Edit, Diff, Blame, History and 
 
 ## Find anything, typos and all
 
-Every search is fuzzy: files (⌘P), spaces and tabs (⌘O), commands (⌘⇧P), and every line of the project
+Every search is fuzzy: files (⌘P), spaces and tabs (⌘K), commands (⌘⇧P), and every line of the project
 (⌃⌥F). Words match in any order, letters may be skipped, and a typo or two is forgiven, so `refnd order`
 still finds `refund(order, amount)`. Big projects stay quick: ripgrep shortlists, then the best matches rise
 to the top.
@@ -59,7 +59,7 @@ and weather where you are.
 
 ## And the rest
 
-- **⌘P** opens any file by name, **⌘⇧P** runs any command, **⌘O** jumps to any space or tab, named after what its agent
+- **⌘P** opens any file by name, **⌘⇧P** runs any command, **⌘K** jumps to any space or tab, named after what its agent
   is doing.
 - Files you open from the terminal (`open notes.md`, or Cmd-click on `orders.js:42`) land in a tab, so
   agents can show you things.
