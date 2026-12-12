@@ -4,9 +4,10 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { Entrance, riseIn } from "./motion.js";
-import { run, props, openOverlay, closeOverlay, checking, setShared, theme, settings } from "herdr";
+import { run, props, openOverlay, closeOverlay, checking, shared, setShared, theme, settings } from "herdr";
 
 const SCRIM = { mod: "my-scrim", kind: "window", frame: "none", width: 8000, height: 8000, at: { x: 0, y: 0 } };
+const OPEN_AT_MOST = 10 * 60 * 1000;
 
 // Near-black card with hairlines in dark appearances; light ones take the theme's own colours.
 const look = t => settings().dark
@@ -23,14 +24,24 @@ export default class MyConfirm extends View {
     this.entrance = new Entrance(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
-    if (!checking()) {
-      const token = `${Date.now()}-${Math.random()}`;
-      setShared("scrim.token", token);
-      this.scrim = openOverlay({ ...SCRIM, props: { token } });
+    if (checking()) return;
+    // One card at a time: asked again while one is up (⌘W held or pressed repeatedly), this copy closes
+    // at once. A mark older than OPEN_AT_MOST is taken as left over from a card that never cleared it.
+    const open = shared("confirm.open");
+    if (open && open.id !== props().overlay && Date.now() - open.at < OPEN_AT_MOST) {
+      this.dup = true;
+      closeOverlay(props().overlay);
+      return;
     }
+    setShared("confirm.open", { id: props().overlay, at: Date.now() });
+    const token = `${Date.now()}-${Math.random()}`;
+    setShared("scrim.token", token);
+    this.scrim = openOverlay({ ...SCRIM, props: { token } });
   }
 
   close() {
+    if (this.dup) return;
+    if (shared("confirm.open")?.id === props()?.overlay) setShared("confirm.open", null);
     if (!this.scrim) return;
     closeOverlay(this.scrim);
     this.scrim = null;
@@ -44,6 +55,7 @@ export default class MyConfirm extends View {
   }
 
   render(_cx) {
+    if (this.dup) return div();
     const t = theme(), l = look(t);
     const p = props() ?? {};
     const button = (id, label, bg, fg, onClick, hint) =>
