@@ -1,6 +1,6 @@
 // node mods/files-grip/git.test.mjs
 import assert from "node:assert/strict";
-import { parseStatus, fileDecoration, decorations, groups, pathTree, relTime, fuzzy, parseRipgrep, splitLine, parseBranches, parseGraphLog, graphLayout, byName } from "./git.js";
+import { parseStatus, fileDecoration, decorations, groups, pathTree, relTime, parseRipgrep, splitLine, parseBranches, parseGraphLog, graphLayout, byName } from "./git.js";
 
 const z = lines => lines.join("\0") + "\0";
 
@@ -70,17 +70,6 @@ const z = lines => lines.join("\0") + "\0";
   assert.equal(relTime(now - 120, now), "2 minutes ago");
   assert.equal(relTime(now - 3600, now), "1 hour ago");
   assert.equal(relTime(now - 3 * 86400, now), "3 days ago");
-}
-
-{
-  assert.equal(fuzzy("xyz", "src/app.ts"), null);
-  const a = fuzzy("app", "src/app.ts"), b = fuzzy("app", "src/a/p/p.ts");
-  assert.ok(a.score > b.score);
-  assert.deepEqual(a.positions, [4, 5, 6]);
-  // A file-name hit beats a scattered path hit.
-  assert.ok(fuzzy("main", "mods/viewer/main.js").score > fuzzy("main", "mods/a/i/n/x.js")?.score ?? -Infinity);
-  // Word starts: "vm" finds viewer/main.
-  assert.ok(fuzzy("vm", "mods/viewer/main.js"));
 }
 
 {

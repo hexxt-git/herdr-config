@@ -175,54 +175,6 @@ export function relTime(seconds, now = Date.now() / 1000) {
   return "";
 }
 
-// Quick Open's matcher: the query's characters in order, case-insensitively, preferring
-// the file name, word starts and runs. Returns null for no match, else { score, positions }.
-export function fuzzy(query, path) {
-  const q = query.replace(/\s+/g, "").toLowerCase();
-  if (!q) return { score: 0, positions: [] };
-  const lower = path.toLowerCase();
-  const nameAt = path.lastIndexOf("/") + 1;
-  // Try matching inside the file name first, then across the whole path.
-  const inName = match(q, lower, path, nameAt);
-  const whole = match(q, lower, path, 0);
-  if (!inName && !whole) return null;
-  const best = inName && (!whole || inName.score + 40 >= whole.score) ? { ...inName, score: inName.score + 40 } : whole;
-  // Shorter paths win ties.
-  best.score -= path.length * 0.05;
-  return best;
-}
-
-function match(q, lower, path, from) {
-  const positions = [];
-  let score = 0, prev = -2, at = from;
-  for (const ch of q) {
-    // Prefer a word start for this character if one comes before giving up on the run.
-    let found = -1;
-    for (let i = at; i < lower.length; i++) {
-      if (lower[i] !== ch) continue;
-      if (found < 0) found = i;
-      if (i === prev + 1) { found = i; break; }
-      if (wordStart(path, i)) { found = i; break; }
-    }
-    if (found < 0) return null;
-    score += 1;
-    if (found === prev + 1) score += 6;
-    if (wordStart(path, found)) score += 8;
-    if (found === from) score += 4;
-    positions.push(found);
-    prev = found;
-    at = found + 1;
-  }
-  return { score, positions };
-}
-
-function wordStart(path, i) {
-  if (i === 0) return true;
-  const before = path[i - 1], ch = path[i];
-  if ("/_-. ".includes(before)) return true;
-  return before === before.toLowerCase() && ch !== ch.toLowerCase();
-}
-
 // ripgrep's --json stream: files with their matching lines, each with UTF-16 match ranges.
 export function parseRipgrep(stdout, root) {
   const files = new Map();

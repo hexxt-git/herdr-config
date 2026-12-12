@@ -23,6 +23,15 @@ the line you're on, and the tab switches between Edit, Diff, Blame, History and 
 
 ![The Changes panel with staged and unstaged files and the branch graph, beside a code tab showing changed lines](screenshots/changes.png)
 
+## Find anything, typos and all
+
+Every search is fuzzy: files (⌘P), spaces and tabs (⌘O), commands (⌘⇧P), and every line of the project
+(⌃⌥F). Words match in any order, letters may be skipped, and a typo or two is forgiven, so `refnd order`
+still finds `refund(order, amount)`. Big projects stay quick: ripgrep shortlists, then the best matches rise
+to the top.
+
+![Code search for "refnd order" listing matching lines from orders.js and its tests, with the matched letters lit](screenshots/code-search.png)
+
 ## Markdown that feels like Notion
 
 READMEs and notes open in a block editor: type `/` for a heading, list, to-do, quote, code block or divider,

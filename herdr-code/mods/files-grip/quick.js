@@ -4,12 +4,33 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, exec, shared, setShared, checking } from "herdr";
-import { fuzzy, splitLine } from "./git.js";
+import { splitLine } from "./git.js";
 import { location, under, baseName, icon, openFile, shownViewerTab, repaintNewIcons } from "./repo.js";
 import { look, spinner, I } from "./ui.js";
 import { Entrance, popIn } from "./motion.js";
+import { prepare, rank, cacheFor, inOrder, oneEdit } from "./fuzzy.js";
 
-const SHOWN = 60, MAX_FILES = 60000;
+// Up to IN_MEMORY files are scored here on every keystroke (about 40 ms); bigger projects are shortlisted by
+// ripgrep first. QuickJS scores some 25,000 paths a second, so 60,000 at once would stall typing.
+const SHOWN = 60, IN_MEMORY = 1000, DEBOUNCE = 40;
+const nameAt = p => p.lastIndexOf("/") + 1;
+
+// The project's files into a temp file: its path, the count, then the first SHOWN for an empty query.
+// Tracked and untracked-but-not-ignored files, minus ones deleted from the working tree.
+const LIST = `cd "$1" || exit 1
+f=$(mktemp "\${TMPDIR:-/tmp}/herdr-quick.XXXXXX") || exit 1
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  d=$(git ls-files --deleted)
+  if [ -n "$d" ]; then { git ls-files -c -o --exclude-standard --deduplicate; printf '%s\\n%s\\n' "$d" "$d"; } | sort | uniq -u > "$f"
+  else git ls-files -c -o --exclude-standard --deduplicate > "$f"; fi
+else rg --files --hidden -g '!.git' > "$f"; fi
+printf '%s\\n' "$f"; wc -l < "$f" | tr -d ' '
+if [ "$(wc -l < "$f")" -le ${IN_MEMORY} ]; then cat "$f"; else head -n ${SHOWN} "$f"; fi`;
+// Lines of $1 matching every pattern after $2 (case-insensitive), at most $2 of them.
+const FIND = `f=$1; n=$2; shift 2
+narrow() { if [ $# -eq 0 ]; then cat; else p=$1; shift; rg -i --no-config -e "$p" | narrow "$@"; fi }
+p=$1; shift
+rg -i --no-config -e "$p" "$f" | narrow "$@" | head -n "$n"`;
 
 export function openQuick() {
   openOverlay({ mod: "files-grip", kind: "popup", frame: "none", width: 1, height: 1, at: { x: 0, y: 0 }, props: { kind: "quick" } });
@@ -25,34 +46,75 @@ export function noteRecent(path) {
 export class QuickOpen {
   constructor(cx) {
     this.input = InputState.new({ placeholder: "Search files by name (append :line to go to a line)" });
-    this.input.on("change", (_e, cx) => { this.at = 0; cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.at = 0; this.schedule(cx); cx.notify(); });
     this.input.on("submit", (_e, cx) => this.choose(this.items()[this.at], cx));
     this.input.focus();
     cx.timer.after(60, () => this.input.focus());
     this.scroll = ScrollHandle.new();
     this.entrance = new Entrance(cx);
     this.at = 0;
-    this.files = null;
+    this.files = null;   // every file (small projects) or the first SHOWN (big ones)
+    this.found = null;   // { query, items } for the last finished search
+    this.seq = 0;
     const here = location();
     this.on = here.on ?? null;
     if (here.cwd && !checking()) cx.spawn(async cx => {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: here.cwd, on: this.on });
         this.root = top.code === 0 ? top.stdout.trim() : here.cwd;
-        const r = top.code === 0
-          ? await exec("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], { cwd: this.root, on: this.on })
-          : await exec("rg", ["--files", "--hidden", "-g", "!.git", "-0"], { cwd: this.root, on: this.on });
-        this.files = r.stdout.split("\0").filter(Boolean).slice(0, MAX_FILES);
-        // Deleted but still tracked files aren't worth offering.
-        if (top.code === 0) {
-          const gone = await exec("git", ["ls-files", "-z", "--deleted"], { cwd: this.root, on: this.on });
-          const g = new Set(gone.stdout.split("\0").filter(Boolean));
-          if (g.size) this.files = this.files.filter(f => !g.has(f));
-        }
+        const r = await exec("sh", ["-c", LIST, "list", this.root], { on: this.on, timeout: 60000 });
+        if (r.code !== 0) throw new Error(r.stderr.trim() || "Couldn't list this project's files");
+        const [file, count, ...rest] = r.stdout.split("\n");
+        this.listFile = file;
+        this.count = Number(count);
+        this.files = rest.filter(Boolean);
+        if (this.count <= IN_MEMORY) this.cache = cacheFor(this.files, nameAt);
+        if (this.input.value().trim()) this.schedule(cx);
       } catch (e) { this.files = []; this.error = String(e?.message ?? e); }
       cx.notify();
     });
     else this.files = [];
+  }
+
+  close() {
+    if (this.listFile) exec("rm", ["-f", this.listFile], { on: this.on }).catch(() => {});
+  }
+
+  // A search runs shortly after typing stops; a newer one makes an older one's results be dropped.
+  schedule(cx) {
+    const seq = ++this.seq;
+    cx.timer.after(DEBOUNCE, cx => { if (seq === this.seq) this.search(seq, cx); });
+  }
+
+  search(seq, cx) {
+    const { text } = splitLine(this.input.value());
+    const query = text.trim();
+    if (!query || this.files === null) { this.found = null; return; }
+    const q = prepare(query);
+    const done = (paths) => {
+      if (seq !== this.seq) return;
+      this.found = { query, items: rank(q, paths, p => p, { limit: SHOWN, nameAtOf: nameAt, cache: paths === this.files ? this.cache : null }).map(m => ({ rel: m.item, positions: m.positions })) };
+      this.at = 0;
+      cx.notify();
+    };
+    if (this.count <= IN_MEMORY) return done(this.files);
+    // Big project: ripgrep shortlists natively, then the shortlist is ranked here.
+    this.searching = true;
+    cx.spawn(async cx => {
+      const find = (patterns, n) => exec("sh", ["-c", FIND, "find", this.listFile, String(n), ...patterns], { on: this.on, timeout: 20000 })
+        .then(r => r.stdout.split("\n").filter(Boolean)).catch(() => []);
+      // Each word's letters in order inside the file name (most of what anyone types), anywhere in the path,
+      // and (for words of 4+ letters) one edit away inside the name. All three at once.
+      const typos = q.words.some(w => w.k);
+      const [named, any, loose] = await Promise.all([
+        find(q.words.map(w => `${inOrder(w.w, "[^/]*")}[^/]*$`), 400),
+        find(q.words.map(w => inOrder(w.w)), 200),
+        typos ? find(q.words.map(w => (w.k ? `(?:${oneEdit(w.w)})[^/]*$` : inOrder(w.w))), 200) : [],
+      ]);
+      const paths = [...new Set([...named, ...any, ...loose])];
+      this.searching = false;
+      done(paths);
+    });
   }
 
   items() {
@@ -68,13 +130,8 @@ export class QuickOpen {
       const rest = this.files.filter(f => !seen.has(f)).slice(0, Math.max(0, SHOWN - recent.length)).map(rel => ({ rel, positions: [] }));
       return [...recent.slice(0, SHOWN), ...rest];
     }
-    const scored = [];
-    for (const rel of this.files) {
-      const m = fuzzy(q, rel);
-      if (m) scored.push({ rel, ...m, line, col });
-    }
-    scored.sort((a, b) => b.score - a.score || a.rel.length - b.rel.length);
-    return scored.slice(0, SHOWN);
+    // The last finished search, with this query's :line (it may still be catching up with typing).
+    return (this.found?.items ?? []).map(it => ({ ...it, line, col }));
   }
 
   choose(item, cx) {
@@ -134,15 +191,16 @@ export class QuickOpen {
         .when(Boolean(it.line), el => el.child(div().flex_none().text_size(11).text_color(l.hint).child(`:${it.line}`)))
         .when(sel && this.opening, el => el.child(spinner(t, 12)));
     });
+    const typed = splitLine(this.input.value()).text.trim();
     const empty = this.files === null ? "Listing files…" : this.error ? this.error
-      : !items.length ? (this.input.value().trim() ? "No matching files" : "Type to search files") : null;
+      : !items.length ? (!typed ? "Type to search files" : this.found?.query === typed ? "No matching files" : null) : null;
     const card = popIn(v_flex(), this.entrance).id("quick-card").w(620).max_h(460).flex_none().p(6).gap(4).rounded(14).bg(l.panel).border_1().border_color(l.line).shadow_lg()
       .text_size(13)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(h_flex().h(36).flex_none().px(10).gap(9).items_center().rounded(9).bg(l.hover)
         .child(svg(I("search")).size(14).flex_none().text_color(l.icon))
         .child(Input.new(this.input).flex_1().h_full().text_size(13.5).text_color(l.text))
-        .when(this.files === null, el => el.child(spinner(t, 12))))
+        .when(this.files === null || Boolean(this.searching), el => el.child(spinner(t, 12))))
       .when(items[0]?.recent, el => el.child(div().px(10).pt(4).text_size(11).text_color(l.hint).child("Recently opened")))
       .child(v_flex().id("quick-list").flex_shrink(1).min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).children(rows)
         .when(Boolean(empty), el => el.child(div().px(10).py(8).text_color(l.hint).child(empty))));

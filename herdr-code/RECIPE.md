@@ -76,8 +76,11 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
     unstage.
   - Image diffs: 2-up, Swipe, Fade or Heat (1–4 or Tab to switch, ←/→ move the slider); the status bar says
     how much changed. An SVG's Source button shows its text diff.
-- ⌘P Quick Open, ⌘O Go to (spaces and tabs), ⌘⇧P the palette, ⌘B folds the sidebar (bold in Markdown),
-  ⌘, opens the custom Settings.
+- ⌘P Quick Open, ⌘O Go to (spaces and tabs), ⌘⇧P the palette, ⌃⌥F code search, ⌘B folds the sidebar
+  (bold in Markdown), ⌘, opens the custom Settings.
+- All four searches are fuzzy: each word matches on its own in any order, its letters in order, and a
+  word of 4+ letters may have one typo (two from 8 letters). Code search lists lines with file:line and
+  opens the file at the line.
 
 ## Built from
 
@@ -96,8 +99,13 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
     `logo-tabs.close`, `.sidebar`, `.rename`, `.rename-space`, `.explorer`, `.search`, `.scm`, `.prs`,
     `.panel-<id>`.
   - `files-grip`: the Files panel (`main.js`) with `scm.js` (Changes), `graph.js`, `search.js`, `prs.js`,
-    `quick.js` (⌘P), `branches.js`, `menu.js`, and pure `git.js`. Git writes from it and from the viewer go
-    through one per-repository queue (`globalThis[Symbol.for("herdr.gitQueue.v2")]`).
+    `quick.js` (⌘P), `code.js` (⌃⌥F, command `files-grip.code[:query]`), `branches.js`, `menu.js`, and
+    pure `git.js`. Git writes from it and from the viewer go through one per-repository queue
+    (`globalThis[Symbol.for("herdr.gitQueue.v2")]`).
+  - `fuzzy.js`: the shared matcher (tested by `files-grip/fuzzy.test.mjs`), copied into `files-grip`,
+    `my-palette` and `my-picker`. QuickJS scores roughly 25,000 paths a second, so Quick Open scores up to
+    1,000 files in memory and shortlists bigger projects with ripgrep first (`inOrder`, `oneEdit`
+    patterns); code search always goes through ripgrep.
   - `files-grip`, `ccswap-watch`, `meals`: side panels sharing `grip.js` (shared state `panel.drag` /
     `panel.swap`).
   - `viewer` (file tabs, one kind per file type) and `video-bar`, talking to `viewer/herdr-video`
@@ -112,7 +120,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
     dialog backdrop. The dialog sets shared `scrim.token`, passes it in props and clears it on close;
     a scrim whose token is stale closes itself.
 - Shipped mods it reuses: `sheet-pane`, icons from `workspace-chrome`, `pane`, `tabs`, `files`.
-- `keys.json`: for this layout ⌘W, ⌘B, ⌘P, ⌘O, ⌘⇧E/F, ⌃⇧G, F2, ⇧F2; ⌘S/⌘B/⌃G in the viewer; ⌘⇧P
+- `keys.json`: for this layout ⌘W, ⌘B, ⌘P, ⌘O, ⌘⇧E/F, ⌃⌥F, ⌃⇧G, F2, ⇧F2; ⌘S/⌘B/⌃G in the viewer; ⌘⇧P
   the palette; ⌘, Settings. `programs.json`: names the video player "Video".
 - Programs it runs: `git`, `rg`, `lsof`, `ps`, `find`; optionally `gh` (PRs), `docker` (Servers),
   `~/.local/bin/ccswap` (Accounts), `ffmpeg`/`ffprobe`/`ffplay` (audio, video, images), `pdftoppm`/

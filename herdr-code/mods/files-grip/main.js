@@ -1,6 +1,6 @@
 // The Files panel: an explorer with Git colours, Source Control (Changes) and project Search, switched from
 // its header. The same mod also draws its overlays, chosen by props().kind: Quick Open (⌘P, "quick"),
-// the right-click menu ("menu") and the branch picker ("branches"). Mods can't import each other's
+// code search (⌃⌥F, "code"), the right-click menu ("menu") and the branch picker ("branches"). Mods can't import each other's
 // files, so they live here together.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input, Scrollbar } from "gpui-base";
@@ -16,6 +16,7 @@ import { Prs } from "./prs.js";
 import { ContextMenu, openMenu } from "./menu.js";
 import { BranchPicker, openBranches } from "./branches.js";
 import { QuickOpen, openQuick, noteRecent } from "./quick.js";
+import { CodeSearch, openCode } from "./code.js";
 import { openPath, revealPath, trashPaths } from "./sys.js";
 
 const BUILD = Symbol("build");
@@ -31,6 +32,7 @@ export default class FilesMod extends View {
     if (p.kind === "menu") this.ui = new ContextMenu(cx);
     else if (p.kind === "branches") this.ui = new BranchPicker(cx);
     else if (p.kind === "quick") this.ui = new QuickOpen(cx);
+    else if (p.kind === "code") this.ui = new CodeSearch(cx);
     else if (p.overlay) {
       // mod.open (⌘P) opens this in Herdr's dialog frame: reopen it as Quick Open.
       if (!checking()) { closeOverlay(p.overlay); openQuick(); }
@@ -111,7 +113,7 @@ class Panel {
     this.prs = new Prs(this);
     this.refresh(cx);
     cx.timer.every(500, cx => this.refreshIfDue(cx));
-    // Commands (keys.json, the palette, herdr-app do): mode-files|changes|search, branches,
+    // Commands (keys.json, the palette, herdr-app do): mode-files|changes|search, branches, code[:query] (⌃⌥F),
     // find:<text>, act:<action> (any action the menus offer for the panel's folder, e.g. act:stage-all).
     if (!checking()) cx.spawn(async cx => {
       for (;;) {
@@ -119,6 +121,7 @@ class Panel {
         if (c === "confirm") { const job = this.confirming; this.confirming = null; job?.(cx); }
         else if (c.startsWith("mode-")) { this.setMode(c.slice(5), cx); if (c === "mode-search") this.search.focusSoon(cx); }
         else if (c === "branches" && this.repo) openBranches({ root: this.repo.root, on: this.repo.on, centered: true });
+        else if ((c === "code" || c.startsWith("code:")) && claim("code")) openCode(c.slice(5));
         else if (c.startsWith("find:")) { this.setMode("search", cx); this.search.query.set_value(c.slice(5)); this.search.run(cx); }
         else if (c.startsWith("act:") && claim(`${this.repo?.root ?? this.root}|${c}`)) this.act(c.slice(4), { rel: "", dir: true, root: true }, cx);
         else if (c.startsWith("open:") && claim(c)) openRequest(c.slice(5));

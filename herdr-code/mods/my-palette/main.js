@@ -11,6 +11,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
 import { Entrance, popIn } from "./motion.js";
+import { prepare, fuzzyMatch } from "./fuzzy.js";
 import { appHome, commands, layouts, keys, run, theme, themes, settings, props, closeOverlay, openOverlay, shared, spaces, window as win } from "herdr";
 
 // Page Up/Down moves this many rows.
@@ -260,25 +261,6 @@ function formatShortcut(keys, mac) {
   }).join(", ");
 }
 
-// Fuzzy score of `q` in `text`, with the matched positions; null: no match.
-function fuzzy(q, text) {
-  const t = text.toLowerCase();
-  let score = 0;
-  let at = 0;
-  let run = 0;
-  const hits = [];
-  for (const ch of q) {
-    const i = t.indexOf(ch, at);
-    if (i < 0) return null;
-    const start = i === 0 || /[\s:.\-_/]/.test(t[i - 1]);
-    run = i === at && hits.length ? run + 1 : 0;
-    score += 1 + (start ? 6 : 0) + run * 3 - Math.min(i - at, 6) * 0.3;
-    hits.push(i);
-    at = i + 1;
-  }
-  return { score: score - text.length * 0.02, hits };
-}
-
 // The near-black card of Quick Open, the menus and Settings.
 function look(t) {
   return settings().dark
@@ -352,16 +334,24 @@ export default class Palette extends View {
       const others = all.filter((e) => !GROUPS.includes(e.group) && !recent.includes(e));
       return [...recent.map((e) => ({ e, head: "Recent" })), ...[...rest, ...others].map((e) => ({ e, head: e.group }))];
     }
-    const rank = (e) => this.recent.indexOf(e.id);
-    return all
+    // Ranked once per query (and set of commands), not on every redraw.
+    const key = `${this.query.trim().toLowerCase()}\n${all.length}`;
+    if (this.ranked?.key === key) return this.ranked.rows;
+    const query = prepare(this.query.trim());
+    const recency = (e) => { const i = this.recent.indexOf(e.id); return i < 0 ? 99 : i; };
+    const rows = all
       .map((e) => {
-        const title = fuzzy(q, e.title);
-        const more = fuzzy(q, `${e.group} ${e.title} ${e.name} ${e.words}`);
-        const best = title ?? (more && { score: more.score - 4, hits: [] });
-        return best && { e, score: best.score, hits: best.hits };
+        // The title, else the title with the command's group, name and keywords after it (title first, so its
+        // matched letters still light up).
+        const title = fuzzyMatch(query, e.title);
+        const more = title ? null : fuzzyMatch(query, `${e.title} ${e.group} ${e.name} ${e.words}`);
+        const best = title ?? (more && { score: more.score - 4, positions: more.positions.filter((i) => i < e.title.length) });
+        return best && { e, score: best.score, hits: best.positions };
       })
       .filter(Boolean)
-      .sort((a, b) => b.score - a.score || (rank(a.e) < 0 ? 99 : rank(a.e)) - (rank(b.e) < 0 ? 99 : rank(b.e)));
+      .sort((a, b) => b.score - a.score || recency(a.e) - recency(b.e));
+    this.ranked = { key, rows };
+    return rows;
   }
 
   title(t, l, text, hits, on) {

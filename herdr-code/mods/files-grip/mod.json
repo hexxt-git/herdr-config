@@ -8,6 +8,7 @@
   "palette": [
     { "title": "Go to file", "command": "mod.open", "args": { "name": "files-grip" }, "group": "Files", "words": "quick open find file" },
     { "title": "Search in files", "command": "logo-tabs.search", "group": "Files", "words": "find grep ripgrep project" },
+    { "title": "Search code (fuzzy)", "command": "files-grip.code", "group": "Files", "words": "find grep lines symbol" },
     { "title": "Files", "command": "logo-tabs.explorer", "group": "Files", "words": "explorer tree" },
     { "title": "Changes", "command": "logo-tabs.scm", "group": "Git", "words": "source control commit stage scm" },
     { "title": "Pull requests", "command": "logo-tabs.prs", "group": "Git", "words": "prs github review" },    { "title": "Stage all changes", "command": "files-grip.act:stage-all", "group": "Git", "words": "add" },

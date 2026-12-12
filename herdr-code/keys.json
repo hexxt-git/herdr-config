@@ -79,6 +79,7 @@
     "cmd-o": "mod.open:my-picker",
     "cmd-shift-e": "logo-tabs.explorer",
     "cmd-shift-f": "logo-tabs.search",
+    "ctrl-alt-f": "files-grip.code",
     "ctrl-shift-g": "logo-tabs.scm",
     "f2": "logo-tabs.rename",
     "shift-f2": "logo-tabs.rename-space"

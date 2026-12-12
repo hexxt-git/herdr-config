@@ -9,6 +9,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, openOverlay, shared, setShared } from "herdr";
 import { Entrance, popIn } from "./motion.js";
+import { prepare, fuzzyMatch } from "./fuzzy.js";
 
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
@@ -105,7 +106,8 @@ export default class Picker extends View {
   }
 
   rows() {
-    const f = this.filter.toLowerCase();
+    const f = this.filter.trim();
+    const q = prepare(f);
     const all = agents();
     const live = terminals().filter((x) => x.state === "live");
     const teamOf = (addrs) => {
@@ -118,23 +120,33 @@ export default class Picker extends View {
       const ctxs = w.tabs
         .map((ctx) => {
           const mine = all.filter((a) => a.tab === ctx.id);
-          return { w, ctx, mine, label: tabLabel(ctx, mine[0]), team: teamOf(mine.map((a) => a.address)) };
+          const c = { w, ctx, mine, label: tabLabel(ctx, mine[0]), team: teamOf(mine.map((a) => a.address)) };
+          if (!f) return c;
+          // The tab's label first, so its matched letters can be lit; then the space, tab and agents' names.
+          const m = fuzzyMatch(q, [c.label, w.name, ctx.name, ...mine.map((a) => a.program?.name ?? "")].join("  "));
+          return m && { ...c, score: m.score, hits: m.positions.filter((i) => i < c.label.length) };
         })
-        .filter((c) => !f || [w.name, c.ctx.name, c.label, ...c.mine.map((a) => a.program?.name ?? "")].join(" ").toLowerCase().includes(f));
-      return { w, ctxs };
+        .filter(Boolean)
+        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+      return { w, ctxs, best: ctxs[0]?.score ?? -Infinity };
     });
-    const busy = groups.filter((p) => p.w.status && p.ctxs.length);
-    const quiet = groups.filter((p) => !p.w.status && p.ctxs.length);
-    busy.sort((a, b) => (b.w.status === "blocked") - (a.w.status === "blocked"));
     const out = [];
     const add = (p) => {
       out.push({ kind: "head", w: p.w });
       for (const c of p.ctxs) out.push({ kind: "ctx", ...c });
     };
-    busy.forEach(add);
-    if (quiet.length) {
-      out.push({ kind: "earlier", count: quiet.length });
-      if (this.showEarlier || f) quiet.forEach(add);
+    if (f) {
+      // While typing: spaces in order of their best match, quiet ones included.
+      groups.filter((p) => p.ctxs.length).sort((a, b) => b.best - a.best).forEach(add);
+    } else {
+      const busy = groups.filter((p) => p.w.status && p.ctxs.length);
+      const quiet = groups.filter((p) => !p.w.status && p.ctxs.length);
+      busy.sort((a, b) => (b.w.status === "blocked") - (a.w.status === "blocked"));
+      busy.forEach(add);
+      if (quiet.length) {
+        out.push({ kind: "earlier", count: quiet.length });
+        if (this.showEarlier) quiet.forEach(add);
+      }
     }
     out.push({ kind: "new" });
     out.push({ kind: "space", machine: null });
@@ -155,6 +167,20 @@ export default class Picker extends View {
     if (r.kind === "ctx") run("tab.select", { id: r.ctx.id });
     else if (r.kind === "new") run("tab.new");
     else if (r.kind === "space") run("space.new", { machine: r.machine ?? "" });
+  }
+
+  // The tab's label with the letters a search matched picked out.
+  label(l, text, hits, here) {
+    const plain = div().flex_1().min_w(0).truncate().text_color(l.text).when(here, (d) => d.font_medium());
+    if (!hits?.length) return plain.child(text);
+    const lit = new Set(hits), parts = [];
+    for (let i = 0; i < text.length;) {
+      let j = i;
+      while (j < text.length && lit.has(j) === lit.has(i)) j++;
+      parts.push(div().flex_none().when(lit.has(i), (d) => d.font_semibold()).child(text.slice(i, j).replace(/ /g, " ")));
+      i = j;
+    }
+    return h_flex().flex_1().min_w(0).overflow_hidden().text_color(l.text).children(parts);
   }
 
   glyph(t, st) {
@@ -204,7 +230,7 @@ export default class Picker extends View {
       const here = r.w.active && r.ctx.active;
       return base(`pk-${r.ctx.id}`)
         .child(this.glyph(t, r.ctx.status))
-        .child(div().flex_1().min_w(0).truncate().text_color(l.text).when(here, (d) => d.font_medium()).child(r.label))
+        .child(this.label(l, r.label, r.hits, here))
         .when(r.ctx.status === "blocked", (el) => el.child(div().flex_none().text_size(11).text_color(t.blocked).child("needs you")))
         .when(r.ctx.status === "done", (el) => el.child(div().flex_none().text_size(11).text_color(t.done).child("finished")))
         .when(Boolean(who), (el) => el.child(div().flex_none().text_size(11).text_color(l.hint).child(who + (r.team ? `  +${r.team}` : ""))));
