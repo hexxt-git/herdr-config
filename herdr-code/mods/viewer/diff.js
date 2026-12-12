@@ -8,6 +8,10 @@ import { innerChange, parseDiff } from "./gitparse.js";
 import { highlightLines, grammarFor } from "./syntax.js";
 export { parseDiff };
 
+// More rows than this drawn at once run past Herdr's render time limit.
+const PLAIN_ROWS = 300;
+const CHUNK = 200;
+const WIDEST = 200, NARROWEST = 80;
 const tint = (c, alpha) => `${c.slice(0, 7)}${alpha}`;
 const untab = s => s.replace(/\t/g, "    ");
 
@@ -29,6 +33,14 @@ export class DiffView {
     this.flat = null;
     this.pairs = new Map();
     this.hunkAt = -1;
+    // Everything that walks the whole diff happens here, when it loads: a render that walks a big
+    // commit runs past Herdr's time limit (about 50 ms), so a render only draws the visible rows.
+    this.splitRows = header ? rows : rows.filter(r => !r.file);
+    this.sideBySide = split;
+    this.wrapping = wrap;
+    this.unified();
+    this.longest();
+    this.chunks();
   }
 
   // Unified view: the same rows, one column, deletions above additions.
@@ -53,16 +65,18 @@ export class DiffView {
 
   // Syntax colours per line object. Each file's old side and new side are tokenized as one text, in
   // order, so the shown lines of a hunk read as code (a hunk starting inside a comment can't know it).
-  colorize(t) {
-    const key = `${t.ansi5}${t.ansi2}${t.dim}`;
-    if (this.colorKey === key) return;
-    this.colorKey = key;
+  // Highlighting a whole commit at once runs past Herdr's render time limit, so each side is cut into
+  // chunks of CHUNK lines, highlighted the first time one of their lines is drawn.
+  chunks() {
+    this.chunkOf = new Map();
     this.colored = new Map();
     let lang = null, old = [], now = [];
     const flush = () => {
       for (const side of [old, now]) {
-        const lines = lang && side.length ? highlightLines(side.map(s => s.text).join("\n"), lang, t) : null;
-        if (lines) side.forEach((s, i) => this.colored.set(s, lines[i] ?? []));
+        for (let at = 0; lang && at < side.length; at += CHUNK) {
+          const chunk = { lang, lines: side.slice(at, at + CHUNK), key: null };
+          for (const s of chunk.lines) this.chunkOf.set(s, chunk);
+        }
       }
       old = []; now = [];
     };
@@ -74,9 +88,24 @@ export class DiffView {
     flush();
   }
 
+  // A theme change recolours each chunk as it's next drawn.
+  colorize(t) {
+    this.colorKey = `${t.ansi5}${t.ansi2}${t.dim}`;
+  }
+
+  colorsOf(t, s) {
+    const chunk = this.chunkOf.get(s);
+    if (chunk && chunk.key !== this.colorKey) {
+      chunk.key = this.colorKey;
+      const lines = highlightLines(chunk.lines.map(l => l.text).join("\n"), chunk.lang, t);
+      if (lines) chunk.lines.forEach((l, i) => this.colored.set(l, lines[i] ?? []));
+    }
+    return this.colored.get(s);
+  }
+
   // A line's coloured pieces, with `range` (UTF-16 offsets) given a background.
   pieces(t, s, range, bg) {
-    const parts = this.colored?.get(s) ?? [{ text: s.text, color: null }];
+    const parts = this.colorsOf(t, s) ?? [{ text: s.text, color: null }];
     const out = [];
     let at = 0;
     for (const p of parts) {
@@ -93,7 +122,7 @@ export class DiffView {
   }
 
   shown() {
-    return this.split ? this.rows.filter(r => this.header || !r.file) : this.unified();
+    return this.sideBySide ? this.splitRows : this.unified();
   }
 
   metrics() {
@@ -101,12 +130,16 @@ export class DiffView {
     return { size, row: Math.ceil(size * 1.65), cw: size * 0.6, gutter: 58 };
   }
 
-  // The longest line, for the width of the sideways-scrolling view.
+  // The width of the sideways-scrolling view, in columns: enough for 99% of lines, at most WIDEST.
+  // One minified or generated line shouldn't make every row thousands of columns wide; longer lines
+  // are cut off at their column's edge.
   longest() {
     if (this.longestCols !== undefined) return this.longestCols;
-    let n = 0;
-    for (const r of this.rows) for (const s of [r.a, r.b]) if (s) n = Math.max(n, untab(s.text).length);
-    return (this.longestCols = Math.min(n, 2000));
+    const lengths = [];
+    for (const r of this.rows) for (const s of [r.a, r.b]) if (s) lengths.push(s.text.length + (s.text.includes("\t") ? untab(s.text).length - s.text.length : 0));
+    lengths.sort((a, b) => a - b);
+    const p99 = lengths[Math.floor((lengths.length - 1) * 0.99)] ?? 0;
+    return (this.longestCols = Math.min(p99, WIDEST));
   }
 
   // A line's text with the changed part marked, when its counterpart shares a start or an end.
@@ -114,7 +147,10 @@ export class DiffView {
   text(t, s, other, cols) {
     const plain = untab(s.text) || " ";
     // Pieces can't flow onto a second line, so a line that has to wrap is drawn as plain text.
-    if (s.text.length > 2000 || (this.wrap && plain.length > cols)) return div().flex_1().min_w(0).pr(12).text_color(t.foreground).child(plain);
+    if (s.text.length > 2000 || (this.wrapping && plain.length > cols)) {
+      return div().flex_1().min_w(0).pr(12).text_color(t.foreground)
+        .when(!this.wrapping, el => el.whitespace_nowrap()).child(this.wrapping ? plain : plain.slice(0, 1000));
+    }
     let range = null;
     if (other && s.kind !== "ctx") {
       const change = s.kind === "del" ? innerChange(s.text, other.text) : innerChange(other.text, s.text);
@@ -139,7 +175,7 @@ export class DiffView {
 
   hunkRow(t, r, live, m, width) {
     const actions = live && r.ref && this.actions ? this.actions(r.ref) : [];
-    return h_flex().h(m.row + 4).w(width).flex_none().px(12).gap(6).items_center().bg(tint(t.foreground, "0a")).text_color(t.dim)
+    return h_flex().h(m.head).w(width).flex_none().px(12).gap(6).items_center().bg(tint(t.foreground, "0a")).text_color(t.dim)
       .child(div().flex_1().min_w(0).truncate().child(`@@ ${r.ref ? `-${r.ref.oldStart} +${r.ref.newStart}` : ""} @@ ${r.hunk}`))
       .children(actions.map(a => h_flex().id(a.id).h(18).px(7).flex_none().items_center().rounded(5).cursor_pointer()
         .font_family(settings().ui_font ?? "Geist").text_size(11).text_color(t.muted)
@@ -151,8 +187,8 @@ export class DiffView {
   row(t, r, width, live, m) {
     const half = Math.floor((width - 1) / 2);
     // Rows keep at least the line height; a wrapped line makes its row taller.
-    const line = el => this.wrap ? el.min_h(m.row) : el.h(m.row);
-    if (r.file) return h_flex().h(m.row + 4).w(width).flex_none().px(12).gap(10).items_center().bg(t.raised)
+    const line = el => this.wrapping ? el.min_h(m.row) : el.h(m.row);
+    if (r.file) return h_flex().h(m.head).w(width).flex_none().px(12).gap(10).items_center().bg(t.raised)
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.file.name || "(unnamed)"))
       .child(div().text_color(t.ansi2).child(`+${r.file.adds}`))
       .child(div().text_color(t.ansi1).child(`−${r.file.dels}`));
@@ -180,20 +216,31 @@ export class DiffView {
     return this.shown()[this.hunkAt]?.ref ?? null;
   }
 
-  // Up to a few thousand rows draw as a plain list, where hunk buttons can take clicks; virtual-list
+  // Up to PLAIN_ROWS rows draw as a plain list, where hunk buttons can take clicks; virtual-list
   // rows can't hold handlers, so in longer diffs the stepped-to hunk's buttons go to the status bar.
   body(t, size) {
-    const s = settings(), m = this.metrics(), rows = this.shown();
+    const m = { ...this.metrics() };
+    // Too narrow for two NARROWEST columns, side by side shows as unified, as VS Code's diff does.
+    this.sideBySide = this.split && size.width >= 2 * (NARROWEST * m.cw + m.gutter + 24) + 1;
+    const s = settings(), rows = this.shown();
     this.colorize(t);
-    const plain = rows.length <= 1500;
+    const plain = rows.length <= PLAIN_ROWS;
+    // Herdr takes at most 10,000 per-row heights: past that, headers get the line height and one size fits all.
+    const sized = rows.length <= 10000;
+    m.head = sized ? m.row + 4 : m.row;
     const wrap = this.wrap && plain;
-    const columns = this.split ? 2 : 1;
-    const width = wrap ? size.width : Math.max(size.width, columns * (this.longest() * m.cw + m.gutter + 24) + columns - 1);
+    // Virtual-list rows have fixed heights, so long diffs don't wrap whatever the setting says.
+    this.wrapping = wrap;
+    const columns = this.sideBySide ? 2 : 1;
+    // Each column fits the pane unless most lines need more, and is never cut below NARROWEST.
+    const fit = Math.floor((size.width / columns - m.gutter - 24) / m.cw);
+    const cols = Math.min(this.longest(), Math.max(fit, NARROWEST));
+    const width = wrap ? size.width : Math.max(size.width, columns * (cols * m.cw + m.gutter + 24) + columns - 1);
     const frame = div().relative().size_full().font_family(s.font_family).text_size(m.size);
     const list = plain
       ? v_flex().id("diff-rows").size_full().overflow_y_scroll().when(Boolean(this.scroll), el => el.track_scroll(this.scroll))
         .children(rows.map(r => this.row(t, r, width, true, m)))
-      : v_virtual_list("diff-rows", rows.length, rows.map(r => r.file || r.hunk !== undefined ? m.row + 4 : m.row), i => String(i),
+      : v_virtual_list("diff-rows", rows.length, sized ? rows.map(r => r.file || r.hunk !== undefined ? m.head : m.row) : m.row, i => String(i),
         range => rows.slice(range.start, range.end).map(r => this.row(t, r, width, false, m)))
         .when(Boolean(this.vscroll), el => el.track_scroll(this.vscroll))
         .h(Math.max(0, size.height)).w(width);

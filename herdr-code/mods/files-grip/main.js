@@ -8,8 +8,8 @@ import { exec, watchFolder, theme, window, settings, props, spaces, shared, setS
 import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, panelFade } from "./grip.js";
 import { MS } from "./motion.js";
 import { decorations, groups, byName } from "./git.js";
-import { location, under, baseName, dirName, gitDo, fail, repoStatus, scanDirty, copyText, icon, openFile, shownViewerTab, repaintNewIcons } from "./repo.js";
-import { I, toneColor, iconButton, badge, folderDot, spinner, stop, press, look } from "./ui.js";
+import { location, under, baseName, dirName, gitDo, fail, repoStatus, scanDirty, copyText, icon, isDark, openFile, shownViewerTab, repaintNewIcons } from "./repo.js";
+import { I, toneColor, iconButton, badge, folderDot, spinner, stop, press, look, PAGE, moreRow } from "./ui.js";
 import { Changes } from "./scm.js";
 import { Search } from "./search.js";
 import { Prs } from "./prs.js";
@@ -212,7 +212,7 @@ class Panel {
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on, dirtyAt: 0 }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
       this.pending = new Set(); this.error = null; this.limited = false; this.edit = null;
-      this.repo = null; this.git = null;
+      this.repo = null; this.git = null; this.rowLimit = PAGE;
       this.loading = false;
       this.changes.visit();
       this.prs.visit();
@@ -569,12 +569,13 @@ class Panel {
   }
 
   rows(prefix, depth, out, t, ctx, parentIgnored) {
-    if (out.length >= TOTAL || depth > 40) return out;
+    if (out.length >= ctx.limit) { ctx.cut = true; return out; }
+    if (depth > 40) return out;
     const edit = this.edit;
     if (edit && edit.kind !== "rename" && edit.dir === prefix) out.push(this.editRow(t, depth, edit.kind === "new-folder"));
     const deco = this.git?.deco;
     for (const entry of this.entries.get(prefix) ?? []) {
-      if (out.length >= TOTAL) break;
+      if (out.length >= ctx.limit) { ctx.cut = true; break; }
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       const rp = this.repoPath(path);
       const ignored = parentIgnored || Boolean(deco?.ignored.has(rp));
@@ -627,7 +628,7 @@ class Panel {
         .when(entry.dir && !this.on, el => el.on_drop((e, cx) => this.drop(e.paths, path, cx)))
         .children(Array.from({ length: depth }, (_, i) => div().absolute().top(0).bottom(0).left(8 + i * INDENT + 6).w(1).bg(t.border)))
         .child(entry.dir ? svg(I(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
-        .child(image(icon(path, entry.dir, open)).size(16).flex_none().when(ignored, el => el.opacity(0.6)))
+        .child(image(icon(path, entry.dir, open, isDark(t))).size(16).flex_none().when(ignored, el => el.opacity(0.6)))
         .child(div().flex_1().min_w(0).truncate().text_color(tone ? toneColor(t, tone) : t.foreground)
           .when(Boolean(fileDeco?.strike), el => el.line_through()).child(entry.name))
         .when(Boolean(fileDeco?.badge), el => el.child(badge(t, fileDeco.badge, fileDeco.tone)))
@@ -794,7 +795,11 @@ class Panel {
 
   tree(t) {
     this.visible = [];
-    const rows = this.rows("", 0, [], t, { current: this.followed }, false);
+    const ctx = { current: this.followed, limit: this.rowLimit ?? PAGE, cut: false };
+    const rows = this.rows("", 0, [], t, ctx, false);
+    // A file being revealed below the cut: the next render draws another page, until it's reached.
+    if (ctx.cut && this.revealing) { this.rowLimit = ctx.limit + PAGE; this.repaint = true; }
+    if (ctx.cut) rows.push(moreRow(t, "files-more", `Showing ${rows.length} rows · show ${PAGE} more`, () => { this.rowLimit = ctx.limit + PAGE; }));
     const empty = !this.entries.get("")?.length && !this.edit;
     return div().flex_1().min_h(0).relative()
       .child(v_flex().id("files-tree").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).px(6).pb(6).children(rows)
@@ -843,6 +848,7 @@ class Panel {
           .child(this.modeBody(t, this.sideMode(), cx))),
     ];
     repaintNewIcons(cx);
+    if (this.repaint) { this.repaint = false; cx.timer.after(16, cx => cx.notify()); }
     return v_flex().id("files").relative().size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .when(!bare, el => el.rounded(10).bg(t.background).border_1().border_color(t.border))
       .track_focus(this.handle)

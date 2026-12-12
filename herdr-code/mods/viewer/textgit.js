@@ -11,6 +11,8 @@ import { chip, message, sep, look } from "./util.js";
 
 const I = name => `mods/files-grip/i/${name}.svg`;
 const ANNOTATION = 250;
+// Drawn a page at a time: Herdr stops a render that runs too long.
+const HISTORY_PAGE = 100;
 
 export const MODES = [["edit", "Edit"], ["diff", "Diff"], ["blame", "Blame"], ["history", "History"]];
 
@@ -358,9 +360,10 @@ export class FileGit {
   historyBody(t) {
     if (!this.history) return message(t, "Loading history…");
     if (!this.history.length) return message(t, "No history", "This file has no commits yet.");
+    const shown = this.historyShown ?? HISTORY_PAGE;
     return v_flex().id("file-history").size_full().overflow_y_scrollbar().p(8).gap(1)
       .child(div().px(10).pb(6).text_size(12).text_color(t.dim).child(`${this.history.length === 300 ? "300+" : this.history.length} commits changed this file`))
-      .children(this.history.map((c, i) => h_flex().id(`hist-${c.sha}`).h(40).flex_none().px(10).gap(12).items_center().rounded(8).cursor_pointer()
+      .children(this.history.slice(0, shown).map((c, i) => h_flex().id(`hist-${c.sha}`).h(40).flex_none().px(10).gap(12).items_center().rounded(8).cursor_pointer()
         .hover(s => s.bg(t.hover))
         .on_click(() => openCommit({ root: this.repo.root, on: this.repo.on, sha: c.sha, path: c.path ?? this.repo.rel, short: c.short, subject: c.subject }))
         .child(v_flex().w(14).h_full().flex_none().items_center()
@@ -373,7 +376,11 @@ export class FileGit {
             .child(div().child(c.author))
             .child(div().child(relTime(c.time)))
             .when(Boolean(c.path) && c.path !== this.repo.rel, el => el.child(div().min_w(0).truncate().child(`as ${c.path}`)))))
-        .child(div().flex_none().font_family(settings().font_family).text_size(11.5).text_color(t.dim).child(c.short))));
+        .child(div().flex_none().font_family(settings().font_family).text_size(11.5).text_color(t.dim).child(c.short))))
+      .when(this.history.length > shown, el => el.child(h_flex().id("hist-more").h(32).flex_none().px(10).items_center().rounded(8).cursor_pointer()
+        .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { this.historyShown = shown + HISTORY_PAGE; cx.notify(); })
+        .child(`Showing ${shown} of ${this.history.length} · show more`)));
   }
 
   resolve(block, choice, cx) {

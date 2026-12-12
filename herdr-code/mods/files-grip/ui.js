@@ -82,6 +82,16 @@ export function emptyNote(t, text) {
   return div().px(10).py(8).text_size(12).text_color(t.dim).child(text);
 }
 
+// Herdr stops a render that runs longer than about 50 ms, and a hundred rows take about 15:
+// long lists draw PAGE rows at a time, with this row at the end for the next page.
+export const PAGE = 100;
+export function moreRow(t, id, label, onMore) {
+  return h_flex().id(id).h(24).flex_none().px(10).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.dim)
+    .hover(s => s.bg(t.hover).text_color(t.foreground))
+    .on_click((_e, cx) => { onMore(); cx.notify(); })
+    .child(label);
+}
+
 export const spinner = (t, size = 12) => svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(t.muted).spin(900);
 
 export { stop };

@@ -4,8 +4,8 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { exec, checking } from "herdr";
 import { parseRipgrep } from "./git.js";
-import { baseName, dirName, icon, openFile } from "./repo.js";
-import { I, iconButton, spinner, count, look } from "./ui.js";
+import { baseName, dirName, icon, isDark, openFile } from "./repo.js";
+import { I, iconButton, spinner, count, look, PAGE, moreRow } from "./ui.js";
 
 const MAX_FILES = 400, MAX_LINES = 3000;
 
@@ -88,6 +88,7 @@ export class Search {
         let lines = 0;
         parsed.files = parsed.files.slice(0, MAX_FILES).filter(f => (lines += f.lines.length) <= MAX_LINES || f === parsed.files[0]);
         this.results = { ...parsed, root, query: q, truncated: parsed.files.length >= MAX_FILES || lines > MAX_LINES };
+        this.limit = PAGE;
         this.error = null;
       } catch (e) {
         if (n !== this.seq) return;
@@ -164,19 +165,23 @@ export class Search {
     const o = this.opts;
     const toggle = (name, iconName, label) => iconButton(t, `search-${name}`, I(iconName), label, cx => this.toggle(name, cx), { size: 22, iconSize: 14, on: o[name] });
     const res = this.results;
-    const rows = [];
+    const rows = [], limit = this.limit ?? PAGE;
+    let total = 0;
+    if (res) for (const file of res.files) total += 1 + (this.closed.has(file.abs) ? 0 : file.lines.length);
     if (res) for (const file of res.files) {
+      if (rows.length >= limit) break;
       const open = !this.closed.has(file.abs), dir = dirName(file.rel);
       rows.push(h_flex().id(`sf-${file.abs}`).h(24).flex_none().pl(6).pr(6).gap(6).items_center().rounded(6).cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => { if (open) this.closed.add(file.abs); else this.closed.delete(file.abs); cx.notify(); })
         .child(svg(I(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
-        .child(image(icon(file.rel, false, false)).size(16).flex_none())
+        .child(image(icon(file.rel, false, false, isDark(t))).size(16).flex_none())
         .child(h_flex().flex_1().min_w(0).gap(6).items_baseline()
           .child(div().flex_none().max_w_full().truncate().child(baseName(file.rel)))
           .when(Boolean(dir), el => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(dir))))
         .child(count(t, file.lines.reduce((n, l) => n + Math.max(1, l.ranges.length), 0))));
-      if (open) for (const m of file.lines) rows.push(this.line(t, file, m));
+      if (open) for (const m of file.lines) { if (rows.length >= limit) break; rows.push(this.line(t, file, m)); }
     }
+    if (total > rows.length) rows.push(moreRow(t, "search-more", `Showing ${rows.length} of ${total} rows · show ${Math.min(PAGE, total - rows.length)} more`, () => { this.limit = limit + PAGE; }));
     const summary = this.searching && !res ? null
       : this.error ? this.error
       : res ? (res.files.length ? `${res.matches.toLocaleString()} result${res.matches === 1 ? "" : "s"} in ${res.files.length.toLocaleString()} file${res.files.length === 1 ? "" : "s"}${res.truncated ? ". Showing the first ones; narrow the search to see the rest." : ""}` : "No results")

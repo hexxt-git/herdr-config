@@ -76,7 +76,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
     unstage.
   - Image diffs: 2-up, Swipe, Fade or Heat (1–4 or Tab to switch, ←/→ move the slider); the status bar says
     how much changed. An SVG's Source button shows its text diff.
-- ⌘P Quick Open, ⌘O Go to (spaces and tabs), ⌘⇧P the palette, ⌃⌥F code search, ⌘B folds the sidebar
+- ⌘P Quick Open, ⌘K Go to (spaces and tabs), ⌘⇧P the palette, ⌃⌥F code search, ⌘B folds the sidebar
   (bold in Markdown), ⌘, opens the custom Settings.
 - All four searches are fuzzy: each word matches on its own in any order, its letters in order, and a
   word of 4+ letters may have one typo (two from 8 letters). Code search lists lines with file:line and
@@ -112,7 +112,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
     through `viewer/.state/video/<terminal>.json` and a FIFO. Git views live in `textgit.js` and
     `gitkinds.js`, image diffs in `imagediff.js` + `image-diff.swift`, syntax colours in `syntax.js` +
     vendored `prism.js`.
-  - `my-picker` (⌘O) and `my-palette` (⌘⇧P): copies of Herdr's picker and palette, drawn as the card.
+  - `my-picker` (⌘K) and `my-palette` (⌘⇧P): copies of Herdr's picker and palette, drawn as the card.
   - `my-toast`, `my-confirm`, `my-prompt`, `my-menu`, `my-new-menu`, `my-worktree`, `my-machine-add`,
     `my-settings` (copies of Herdr's dialogs and settings screen, drawn as the card). Each reopens itself
     frameless if something opens it with Herdr's frame.
@@ -120,7 +120,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
     dialog backdrop. The dialog sets shared `scrim.token`, passes it in props and clears it on close;
     a scrim whose token is stale closes itself.
 - Shipped mods it reuses: `sheet-pane`, icons from `workspace-chrome`, `pane`, `tabs`, `files`.
-- `keys.json`: for this layout ⌘W, ⌘B, ⌘P, ⌘O, ⌘⇧E/F, ⌃⌥F, ⌃⇧G, F2, ⇧F2; ⌘S/⌘B/⌃G in the viewer; ⌘⇧P
+- `keys.json`: for this layout ⌘W, ⌘B, ⌘P, ⌘K, ⌘⇧E/F, ⌃⌥F, ⌃⇧G, F2, ⇧F2; ⌘S/⌘B/⌃G in the viewer; ⌘⇧P
   the palette; ⌘, Settings. `programs.json`: names the video player "Video".
 - Programs it runs: `git`, `rg`, `lsof`, `ps`, `find`; optionally `gh` (PRs), `docker` (Servers),
   `~/.local/bin/ccswap` (Accounts), `ffmpeg`/`ffprobe`/`ffplay` (audio, video, images), `pdftoppm`/
@@ -152,6 +152,9 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   `mod.json` (`"place": "none"`) before `main.js`.
 - Herdr's own toast frame can't move: `my-toast` closes it and reopens the notification as a frameless
   window, measuring the screen first. Menus and Settings reopen themselves frameless the same way.
+- A render that runs past about 50 ms is stopped ("interrupted"; the last good frame stays): long lists
+  draw 100 rows a page with a "show more" row, and work over a whole diff or file happens when it loads,
+  not in `render`. Virtual lists take at most 10,000 per-row sizes; past that pass one size.
 - Virtual-list rows can't hold handlers, long synchronous JS gets stopped (yield with `cx.sleep(1)`),
   and saving a mod file reloads it without `close()`: the viewer restarts its timers from `render`. A
   reload can strand other mods' timers (the sidebar stops loading logos and git state): restart Herdr.

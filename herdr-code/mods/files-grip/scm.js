@@ -4,13 +4,13 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, Scrollbar } from "gpui-base";
 import { exec, checking, notify } from "herdr";
 import { pathTree, parseStashes, relTime, shortTime } from "./git.js";
-import { under, baseName, dirName, git, gitDo, fail, icon, openFile, shownViewerTab } from "./repo.js";
-import { I, toneColor, iconButton, badge, folderDot, sectionHeader, emptyNote, spinner, stop, press, look } from "./ui.js";
+import { under, baseName, dirName, git, gitDo, fail, icon, isDark, openFile, shownViewerTab } from "./repo.js";
+import { I, toneColor, iconButton, badge, folderDot, sectionHeader, emptyNote, spinner, stop, press, look, PAGE, moreRow } from "./ui.js";
 import { openMenu } from "./menu.js";
 import { Graph } from "./graph.js";
 import { trashPaths } from "./sys.js";
 
-const ROW = 24, CAP = 500;
+const ROW = 24;
 
 export class Changes {
   constructor(panel, cx) {
@@ -37,6 +37,7 @@ export class Changes {
   // A new folder: its own message and stashes.
   visit() {
     this.graph.visit();
+    this.limits = {};
     this.stashes = [];
     this.p.operation = null;
     this.loadedFor = null;
@@ -359,10 +360,10 @@ export class Changes {
     const id = `${group}:${item.path}`;
     const hovered = this.hover === id;
     const staged = group === "staged";
-    const tab = shownViewerTab();
+    const tab = this.shownTab;
     const shown = tab?.view === "diff" && tab.path === under(this.p.repo.root, item.path) && Boolean(tab.staged) === staged;
     const name = baseName(item.path), dir = dirName(item.path);
-    const actions = group === "merge"
+    const actions = () => group === "merge"
       ? [iconButton(t, `${id}-open`, I("file-symlink"), "Open file", cx => this.act("open-file", { path: item.path }, cx), { size: 20, iconSize: 13 }),
         iconButton(t, `${id}-stage`, I("plus"), "Mark resolved (stage)", cx => this.stage([item.path], cx), { size: 20, iconSize: 13 })]
       : [iconButton(t, `${id}-open`, I("file-symlink"), "Open file", cx => this.act("open-file", { path: item.path }, cx), { size: 20, iconSize: 13 }),
@@ -379,17 +380,17 @@ export class Changes {
       })
       .children(Array.from({ length: depth }, (_, i) => div().absolute().top(0).bottom(0).left(8 + i * 16 + 6).w(1).bg(t.border)))
       .when(depth > 0 || this.view === "tree", el => el.child(div().w(12).flex_none()))
-      .child(image(icon(item.path, false, false)).size(16).flex_none())
+      .child(image(icon(item.path, false, false, isDark(t))).size(16).flex_none())
       .child(h_flex().flex_1().min_w(0).gap(6).items_baseline()
         .child(div().flex_none().max_w_full().truncate().text_color(toneColor(t, item.tone)).when(Boolean(item.strike), el => el.line_through()).child(name))
         .when(this.view === "list" && Boolean(dir), el => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(dir))))
-      .when(hovered, el => el.child(h_flex().flex_none().gap(0).children(actions)))
+      .when(hovered, el => el.child(h_flex().flex_none().gap(0).children(actions())))
       .child(badge(t, item.letter, item.tone));
   }
 
-  treeRows(t, nodes, group, depth, out) {
+  treeRows(t, nodes, group, depth, out, cap) {
     for (const node of nodes) {
-      if (out.length > CAP) return out;
+      if (out.length > cap) return out;
       if (!node.dir) { out.push(this.fileRow(t, node.item, group, depth)); continue; }
       const id = `${group}/${node.path}`, open = !this.closedFolders.has(id), hovered = this.hover === id;
       const tones = [];
@@ -407,7 +408,7 @@ export class Changes {
         }))
         .children(Array.from({ length: depth }, (_, i) => div().absolute().top(0).bottom(0).left(8 + i * 16 + 6).w(1).bg(t.border)))
         .child(svg(I(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
-        .child(image(icon(node.path, true, open)).size(16).flex_none())
+        .child(image(icon(node.path, true, open, isDark(t))).size(16).flex_none())
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(node.name))
         .when(hovered && group !== "merge", el => el.child(h_flex().flex_none().children([
           ...(staged ? [] : [iconButton(t, `${id}-discard`, I("undo-2"), "Discard changes in folder", cx => this.discardPaths([node.path], cx), { size: 20, iconSize: 13 })]),
@@ -415,7 +416,7 @@ export class Changes {
             : iconButton(t, `${id}-stage`, I("plus"), "Stage folder", cx => this.stage([node.path], cx), { size: 20, iconSize: 13 }),
         ])))
         .when(!open, el => el.child(folderDot(t, top))));
-      if (open) this.treeRows(t, node.children, group, depth + 1, out);
+      if (open) this.treeRows(t, node.children, group, depth + 1, out, cap);
     }
     return out;
   }
@@ -430,9 +431,12 @@ export class Changes {
       actions,
     });
     if (!open) return [head];
-    const shown = items.slice(0, CAP);
-    const rows = this.view === "tree" ? this.treeRows(t, pathTree(shown), id, 0, []) : shown.map(item => this.fileRow(t, item, id, 0));
-    return [head, ...rows, ...(items.length > CAP ? [emptyNote(t, `Showing ${CAP} of ${items.length}`)] : [])];
+    this.limits ??= {};
+    const cap = this.limits[id] ?? PAGE;
+    const shown = items.slice(0, cap);
+    const rows = this.view === "tree" ? this.treeRows(t, pathTree(shown), id, 0, [], cap) : shown.map(item => this.fileRow(t, item, id, 0));
+    const more = Math.min(PAGE, items.length - cap);
+    return [head, ...rows, ...(more > 0 ? [moreRow(t, `scm-more-${id}`, `Showing ${cap} of ${items.length} · show ${more} more`, () => { this.limits[id] = cap + PAGE; })] : [])];
   }
 
   stashRows(t) {
@@ -471,7 +475,8 @@ export class Changes {
     }
     if (!this.p.git) return div().flex_1().child(emptyNote(t, this.p.error ?? "Loading…"));
     const g = this.p.git.groups;
-    const small = (id, icon, label, action) => iconButton(t, id, I(icon), label, action, { size: 20, iconSize: 13 });
+    this.shownTab = shownViewerTab();
+    const small =(id, icon, label, action) => iconButton(t, id, I(icon), label, action, { size: 20, iconSize: 13 });
     const sections = [
       ...this.group(t, "merge", "Conflicts", g.merge, [small("merge-stage-all", "plus", "Stage all (mark resolved)", cx => this.stage(g.merge.map(i => i.path), cx))]),
       ...this.group(t, "staged", "Staged", g.staged, [small("staged-unstage-all", "minus", "Unstage all", cx => this.unstage(["."], cx))]),
